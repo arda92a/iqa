@@ -98,12 +98,7 @@ def setup_environment(cfg: DictConfig) -> None:
     if p.get("hf_endpoint"):
         os.environ["HF_ENDPOINT"] = p.hf_endpoint
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-    try:
-        import hf_transfer  # noqa: F401
-
-        os.environ.setdefault("HF_HUB_ENABLE_HF_TRANSFER", "1")
-    except ImportError:
-        pass
+    os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")  # fast Xet downloads (replaces hf_transfer)
 
 
 def to_yaml(cfg: DictConfig) -> str:
