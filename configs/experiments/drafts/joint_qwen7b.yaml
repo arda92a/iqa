@@ -1,0 +1,12 @@
+# TASLAK (sonraki deneyler için, henüz sıraya alınmadı)
+# Joint training on all three datasets; missing labels (e.g. align on AIGIQA-20K) are masked.
+method: jev
+exp_name: joint_qwen7b
+tasks: [quality, align]
+data:
+  train:
+    - {name: agiqa3k, split: random_seed0}
+    - {name: aigciqa2023, split: random_seed0}
+    - {name: aigiqa20k, split: official_seed0}
+train:
+  epochs: 3

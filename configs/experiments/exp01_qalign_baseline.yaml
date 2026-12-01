@@ -1,0 +1,32 @@
+# Deney 1: Klasik LM-head / logit baseline (Q-Align mantığı)
+#  - Model   : Qwen2.5-VL-7B, ek başlık YOK, orijinal LM head
+#  - Prompt  : "Rate the overall quality of this image: excellent, good, fair, poor, bad."
+#  - Skor    : 5 seviye kelimesinin next-token logit'leri üzerinde softmax -> ağırlıklı ortalama (1..5)
+#  - Kayıp   : standart next-token cross-entropy (cevap: "The quality of this image is <level>.")
+#  - Veri    : AIGIQA-20K resmi split (train 14k / val 2k / test 4k), sadece quality
+#  - Kayıt   : epoch 0 = zero-shot, her epoch val metrikleri, final test + latency -> W&B
+method: qalign
+tasks: [quality]
+
+model:
+  name_or_path: Qwen/Qwen2.5-VL-7B-Instruct
+  lora: {enabled: true, r: 16, alpha: 32, dropout: 0.05}
+
+data:
+  train: [{name: aigiqa20k, split: official_seed0}]
+  cross_eval: []
+
+train:
+  epochs: 2
+  batch_size: 4
+  eval_batch_size: 16
+  grad_accum: 4
+  lr: 1.0e-4
+  eval_before_training: true
+  eval_every_steps: null
+
+calibration: {enabled: true}
+latency: {enabled: true, num_images: 64, batch_sizes: [1, 8]}
+
+wandb:
+  tags: [exp01, baseline, qalign, aigiqa20k]

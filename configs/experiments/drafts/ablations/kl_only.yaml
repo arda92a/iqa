@@ -1,0 +1,3 @@
+_base_: [../agiqa3k_qwen7b.yaml]
+exp_name: abl_kl_only
+loss: {w_kl: 1.0, w_plcc: 0.0, w_rank: 0.0}

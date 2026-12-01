@@ -1,0 +1,9 @@
+# Smoke test (Deney 1 pipeline'ı küçük ölçekte): 3B model, 64 train / 32 eval örneği, 1 epoch.
+# Sunucuda gerçek koşudan önce: python scripts/04_train.py experiment=exp00_smoke
+_base_: [exp01_qalign_baseline.yaml]
+exp_name: exp00_smoke
+model: {name_or_path: Qwen/Qwen2.5-VL-3B-Instruct}
+data: {max_train_samples: 64, max_eval_samples: 32, num_workers: 2}
+train: {epochs: 1, batch_size: 2, grad_accum: 1, eval_batch_size: 8, log_every: 2}
+latency: {num_images: 8, batch_sizes: [1]}
+wandb: {tags: [smoke], log_every_steps: 2}

@@ -1,0 +1,42 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jeviqa"
+version = "0.1.0"
+description = "Jev-IQA: calibrated single-pass (System-1) decision heads on VLMs for AIGC quality & text-image alignment assessment"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "torch>=2.3",
+  "torchvision",
+  "transformers>=4.57",
+  "accelerate>=1.0",
+  "peft>=0.13",
+  "huggingface_hub>=0.25",
+  "hf_transfer",
+  "omegaconf>=2.3",
+  "numpy",
+  "pandas",
+  "openpyxl",
+  "scipy",
+  "pillow",
+  "requests",
+  "tqdm",
+  "wandb",
+]
+
+[project.optional-dependencies]
+modelscope = ["modelscope>=1.20"]
+dev = ["pytest", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py310"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

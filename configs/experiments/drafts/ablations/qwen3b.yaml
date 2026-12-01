@@ -1,0 +1,4 @@
+_base_: [../agiqa3k_qwen7b.yaml]
+exp_name: abl_qwen3b
+model: {name_or_path: Qwen/Qwen2.5-VL-3B-Instruct}
+train: {batch_size: 8, grad_accum: 2}

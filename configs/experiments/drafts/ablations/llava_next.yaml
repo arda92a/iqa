@@ -1,0 +1,4 @@
+_base_: [../agiqa3k_qwen7b.yaml]
+exp_name: abl_llava_next
+model: {name_or_path: llava-hf/llava-v1.6-mistral-7b-hf}
+train: {batch_size: 2, grad_accum: 8}

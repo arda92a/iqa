@@ -1,0 +1,18 @@
+# Install torch first with the right CUDA wheel (see scripts/00_setup_env.sh), then:
+#   pip install -e ".[dev]"
+# This file mirrors pyproject dependencies for environments that prefer requirements files.
+transformers>=4.57
+torchvision
+accelerate>=1.0
+peft>=0.13
+huggingface_hub>=0.25
+hf_transfer
+omegaconf>=2.3
+numpy
+pandas
+openpyxl
+scipy
+pillow
+requests
+tqdm
+wandb

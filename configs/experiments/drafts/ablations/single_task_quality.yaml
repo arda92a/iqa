@@ -1,0 +1,3 @@
+_base_: [../agiqa3k_qwen7b.yaml]
+exp_name: abl_single_quality
+tasks: [quality]

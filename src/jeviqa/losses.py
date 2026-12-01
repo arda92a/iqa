@@ -1,0 +1,75 @@
+"""Training objective: soft-label KL + batch PLCC + uncertainty-aware fidelity ranking loss."""
+from __future__ import annotations
+
+import math
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+
+def plcc_loss(pred: torch.Tensor, y: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
+    if pred.numel() < 3:
+        return pred.sum() * 0.0
+    p = pred - pred.mean()
+    t = y - y.mean()
+    r = (p * t).sum() / (p.norm() * t.norm() + eps)
+    return 1.0 - r
+
+
+def fidelity_rank_loss(mu: torch.Tensor, var: torch.Tensor, y: torch.Tensor, eps: float = 1e-8) -> torch.Tensor:
+    """Thurstone-style pairwise probability with the head's own predictive variance (LIQE/UNIQUE fidelity loss)."""
+    n = mu.numel()
+    if n < 2:
+        return mu.sum() * 0.0
+    diff = mu.unsqueeze(1) - mu.unsqueeze(0)
+    scale = (var.unsqueeze(1) + var.unsqueeze(0) + 1e-4).sqrt()
+    p = 0.5 * (1.0 + torch.erf(diff / scale / math.sqrt(2.0)))
+    g = (torch.sign(y.unsqueeze(1) - y.unsqueeze(0)) + 1.0) / 2.0
+    f = 1.0 - (p * g + eps).sqrt() - ((1 - p) * (1 - g) + eps).sqrt()
+    off = ~torch.eye(n, dtype=torch.bool, device=mu.device)
+    return f[off].mean()
+
+
+class JevLoss(nn.Module):
+    def __init__(self, tasks, num_bins: int = 5, w_kl: float = 1.0, w_plcc: float = 0.5, w_rank: float = 0.5,
+                 task_weights: dict | None = None):
+        super().__init__()
+        self.tasks = list(tasks)
+        self.w_kl, self.w_plcc, self.w_rank = w_kl, w_plcc, w_rank
+        self.task_weights = {t: float((task_weights or {}).get(t, 1.0)) for t in self.tasks}
+        self.register_buffer("centers", torch.arange(1, num_bins + 1, dtype=torch.float32), persistent=False)
+
+    def forward(self, logits: dict[str, torch.Tensor], targets: dict[str, torch.Tensor]):
+        total = 0.0
+        logs: dict[str, float] = {}
+        for ti, t in enumerate(self.tasks):
+            z = logits[t].float()
+            m = targets["mask"][:, ti]
+            if not bool(m.any()):
+                total = total + z.sum() * 0.0  # keep graph for DDP
+                continue
+            lp = F.log_softmax(z[m], -1)
+            soft = targets["soft"][m, ti].float()
+            y = targets["mos"][m, ti].float()
+            p = lp.exp()
+            mu = (p * self.centers).sum(-1)
+            var = (p * (self.centers - mu.unsqueeze(-1)) ** 2).sum(-1)
+            kl = (soft * (soft.clamp_min(1e-12).log() - lp)).sum(-1).mean()
+            lpl = plcc_loss(mu, y)
+            lrk = fidelity_rank_loss(mu, var, y)
+            lt = self.w_kl * kl + self.w_plcc * lpl + self.w_rank * lrk
+            total = total + self.task_weights[t] * lt
+            logs.update({f"{t}/kl": kl.item(), f"{t}/plcc": lpl.item(), f"{t}/rank": lrk.item()})
+        if not torch.is_tensor(total):
+            total = torch.zeros((), device=next(iter(logits.values())).device, requires_grad=True)
+        logs["loss"] = float(total.detach())
+        return total, logs
+
+
+class LMLoss(nn.Module):
+    """qalign: the model already computed next-token CE on the answer tokens."""
+
+    def forward(self, out: dict[str, torch.Tensor], targets=None):
+        loss = out["lm_loss"]
+        return loss, {"loss": float(loss.detach()), "lm_ce": float(loss.detach())}

@@ -1,0 +1,22 @@
+# data / outputs / caches
+data/
+outputs/
+checkpoints/
+wandb/
+.cache/
+*.log
+logs/
+
+# python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+
+# env
+.env
+.DS_Store

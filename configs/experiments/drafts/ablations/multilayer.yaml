@@ -1,0 +1,4 @@
+# Learned mix of intermediate LLM layers (quality cues often live in middle layers)
+_base_: [../agiqa3k_qwen7b.yaml]
+exp_name: abl_multilayer
+model: {feature_layers: [-1, -8, -16]}

@@ -1,0 +1,4 @@
+# Near one-hot targets (no distribution modelling) -> tests the value of soft labels for calibration
+_base_: [../agiqa3k_qwen7b.yaml]
+exp_name: abl_hard_labels
+labels: {default_sigma: 0.15, use_rater_std: false, min_sigma: 0.15}

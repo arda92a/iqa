@@ -1,0 +1,7 @@
+# TASLAK (sonraki deneyler için, henüz sıraya alınmadı)
+method: jev
+exp_name: aigciqa2023_qwen7b
+tasks: [quality, align, authenticity]
+data:
+  train: [{name: aigciqa2023, split: random_seed0}]
+  cross_eval: [{name: agiqa3k, split: all}]

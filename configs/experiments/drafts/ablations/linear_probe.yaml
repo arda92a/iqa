@@ -1,0 +1,8 @@
+# Frozen VLM, only decision heads trained (how much does the backbone already "know"?)
+_base_: [../agiqa3k_qwen7b.yaml]
+exp_name: abl_linear_probe
+model:
+  lora: {enabled: false}
+  gradient_checkpointing: false
+train:
+  head_lr: 1.0e-3
