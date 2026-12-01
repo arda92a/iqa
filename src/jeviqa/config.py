@@ -98,7 +98,8 @@ def setup_environment(cfg: DictConfig) -> None:
     if p.get("hf_endpoint"):
         os.environ["HF_ENDPOINT"] = p.hf_endpoint
     os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
-    os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")  # fast Xet downloads (replaces hf_transfer)
+    os.environ.setdefault("HF_XET_HIGH_PERFORMANCE", "1")
+    os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")  # less fragmentation / OOM  # fast Xet downloads (replaces hf_transfer)
 
 
 def to_yaml(cfg: DictConfig) -> str:

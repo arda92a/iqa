@@ -18,9 +18,9 @@ data:
 
 train:
   epochs: 2
-  batch_size: 4
+  batch_size: 2          # 24 GB GPU (A10G): bs=4 OOM; efektif batch = 2 x 8 = 16
   eval_batch_size: 16
-  grad_accum: 4
+  grad_accum: 8
   lr: 1.0e-4
   eval_before_training: true
   eval_every_steps: null

@@ -56,7 +56,10 @@ class VLMBackbone(nn.Module):
         hf_cfg = AutoConfig.from_pretrained(cfg.name_or_path)
         self.model_type = hf_cfg.model_type
         self.dtype = DTYPES[cfg.get("dtype", "bfloat16")]
-        kwargs = {"torch_dtype": self.dtype}
+        import transformers
+
+        major, minor = (int(x) for x in transformers.__version__.split(".")[:2])
+        kwargs = {("dtype" if (major, minor) >= (4, 56) else "torch_dtype"): self.dtype}
         if cfg.get("attn_implementation"):
             kwargs["attn_implementation"] = cfg.attn_implementation
         self.model = _load_hf_model(cfg.name_or_path, self.model_type, **kwargs)
