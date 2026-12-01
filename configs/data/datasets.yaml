@@ -1,0 +1,81 @@
+# Dataset registry.
+#
+# Every dataset has named `sources` components (e.g. images, annotations). Each component is a
+# list of ALTERNATIVES tried in order until one downloads AND passes its `expect` check.
+# Files land in  $JEVIQA_DATA_ROOT/raw/<dataset>/<component>/<alternative-slug>/  and archives
+# are extracted in place.
+#
+# `prepare` is fully config driven: it searches the downloaded files for an annotation table,
+# maps columns via candidate names (override with `columns:`), matches image files, normalises
+# MOS to [1, num_bins] and writes  $JEVIQA_DATA_ROOT/processed/<dataset>/annotations.jsonl
+#
+# NOTE: Mirrors are community uploads; ALWAYS run `python scripts/inspect_dataset.py <name>` after
+# download and double-check the column mapping against the original paper before training.
+# Respect each dataset's original license.
+
+num_bins: 5          # decision-head classes; MOS is rescaled to [1, num_bins]
+
+datasets:
+
+  agiqa3k:
+    description: >-
+      AGIQA-3K (Li et al., IEEE TCSVT 2023). 2,982 AIGIs from 6 T2I models, perceptual
+      quality MOS + text-image alignment MOS (+ std). https://github.com/lcysyzxdxc/AGIQA-3k-Database
+    tasks: [quality, align]
+    sources:
+      images:
+        - {type: hf, repo_id: chaofengc/IQA-Toolbox-Datasets, allow_patterns: ["AGIQA-3K.zip"],
+           expect: {min_images: 2900}}
+        - {type: hf, repo_id: strawhat/agiqa-3k, allow_patterns: ["images/*"], expect: {min_images: 2900}}
+      annotations:
+        - {type: url, url: "https://raw.githubusercontent.com/lcysyzxdxc/AGIQA-3k-Database/main/data.csv",
+           filename: data.csv, expect: {min_tables: 1}}
+        - {type: hf, repo_id: strawhat/agiqa-3k, allow_patterns: ["*.csv", "**/*.csv"], expect: {min_tables: 1}}
+        - {type: hf, repo_id: IntMeGroup/AIGIs, allow_patterns: ["data_agiqa3k.csv"], expect: {min_tables: 1}}
+    # Verified 2026-12 (GitHub data.csv): name,prompt,adj1,adj2,style,mos_quality,std_quality,mos_align,std_align
+    columns: {image: name, prompt: prompt, quality: mos_quality, quality_std: std_quality,
+              align: mos_align, align_std: std_align}
+    annotation_patterns: ["**/data.csv", "**/*agiqa*3k*.csv", "**/*.csv"]
+    generator_regex: "^([A-Za-z0-9.-]+)_"   # file names are <model>_<...>.jpg
+    mos_range: {quality: [0, 5], align: [0, 5]}
+    splits: {strategy: random, seeds: [0, 1, 2, 3, 4], ratios: [0.7, 0.1, 0.2], group_by: null}
+
+  aigciqa2023:
+    description: >-
+      AIGCIQA2023 (Wang et al., CICAI 2023). 2,400 AIGIs from 6 models x 100 prompts, MOS for
+      quality, authenticity and correspondence (=alignment). https://github.com/wangjiarui153/AIGCIQA2023
+    tasks: [quality, align, authenticity]
+    sources:
+      all:
+        - {type: hf, repo_id: IntMeGroup/AIGCIQA2023, expect: {min_images: 2300, min_tables: 1}}
+    # Verified 2026-12: AIGIQA2023.json = 9600 rows (4 QA rows per image) with
+    #   img ("0.png"), prompt, moz1 = quality, moz2 = authenticity, moz3 = correspondence (MOS/100)
+    # (same order as mosz1/2/3 in the original release). Duplicate rows per image are dropped.
+    columns: {image: img, prompt: prompt, quality: moz1, authenticity: moz2, align: moz3}
+    annotation_patterns: ["**/AIGIQA2023.json"]
+    mos_range: {}       # empty -> observed min/max per task
+    splits: {strategy: random, seeds: [0, 1, 2, 3, 4], ratios: [0.7, 0.1, 0.2], group_by: null}
+
+  aigiqa20k:
+    description: >-
+      AIGIQA-20K (Li et al., CVPRW/NTIRE 2024). 20,000 AIGIs from 15 models, perceptual quality MOS
+      only (no alignment labels -> align head is masked). Official images on ModelScope (~17 GB).
+    tasks: [quality]
+    sources:
+      images:   # train.zip 12 GB, val.zip 1.7 GB, test.zip 3.5 GB
+        - {type: modelscope, repo_id: lcysyzxdxc/AIGCQA-30K-Image, expect: {min_images: 19000}}
+        - type: url
+          urls:
+            - {url: "https://www.modelscope.cn/api/v1/datasets/lcysyzxdxc/AIGCQA-30K-Image/repo?Revision=master&FilePath=train.zip", filename: train.zip}
+            - {url: "https://www.modelscope.cn/api/v1/datasets/lcysyzxdxc/AIGCQA-30K-Image/repo?Revision=master&FilePath=val.zip", filename: val.zip}
+            - {url: "https://www.modelscope.cn/api/v1/datasets/lcysyzxdxc/AIGCQA-30K-Image/repo?Revision=master&FilePath=test.zip", filename: test.zip}
+          expect: {min_images: 19000}
+      annotations:
+        # Verified 2026-12: data.csv = 20,000 rows [name, prompt, model, iter, cfg, width, height, mos]
+        # info_{train,val,test}.csv = official NTIRE membership (14k / 2k / 4k)
+        - {type: hf, repo_id: strawhat/aigciqa-20k, allow_patterns: ["*.csv"], expect: {min_tables: 4}}
+    columns: {image: name, prompt: prompt, quality: mos, generator: model}
+    annotation_patterns: ["**/data.csv"]
+    split_lists: {train: "**/info_train.csv", val: "**/info_val.csv", test: "**/info_test.csv"}
+    mos_range: {}
+    splits: {strategy: official, seeds: [0], ratios: [0.9, 0.1, 0.0], group_by: null}

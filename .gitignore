@@ -1,11 +1,11 @@
 # data / outputs / caches
-data/
-outputs/
-checkpoints/
-wandb/
+/data/
+/outputs/
+/checkpoints/
+/wandb/
 .cache/
 *.log
-logs/
+/logs/
 
 # python
 __pycache__/
