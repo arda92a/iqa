@@ -111,6 +111,7 @@ train:
   mixed_precision: bf16
   log_every: 10             # konsol
   eval_before_training: true  # epoch 0 = zero-shot sonucu (W&B'de epoch=0)
+  zeroshot_metrics: null      # eval_before_training=false iken: önceki run'ın zero-shot val_metrics.json'u epoch 0 olarak loglanır
   eval_every_steps: null    # null -> sadece epoch sonlarında
   save_last: false
   split_seeds: null         # örn. [0,1,2,3,4] -> random_seed{k} split'lerinde ardışık run + özet

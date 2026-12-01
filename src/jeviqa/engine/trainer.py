@@ -122,6 +122,16 @@ def train(cfg: DictConfig) -> Path:
 
     if cfg.train.get("eval_before_training", True) or epochs == 0:
         do_eval(0.0, "epoch0_zeroshot")
+    elif cfg.train.get("zeroshot_metrics") and is_main:
+        # reuse a previously computed zero-shot val result (e.g. <old_run>/best/val_metrics.json) as epoch 0
+        from ..utils.io import load_json
+
+        m = load_json(cfg.train.zeroshot_metrics)
+        history.append({"epoch": 0.0, "step": 0, "tag": "epoch0_zeroshot(imported)", "score": m["score"],
+                        "overall": m["overall"]})
+        wb.log_metrics("val", m, {"epoch": 0.0})
+        wb.log_summary({"zeroshot/imported_from": 1.0})
+        log.info(f"[val epoch0_zeroshot imported from {cfg.train.zeroshot_metrics}] {ev.format_metrics(m)}")
 
     t_start = time.time()
     gnorm = None
