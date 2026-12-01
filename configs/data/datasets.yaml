@@ -63,6 +63,9 @@ datasets:
     tasks: [quality]
     sources:
       images:   # train.zip 12 GB, val.zip 1.7 GB, test.zip 3.5 GB
+        # HF mirror: SHA256 of all three zips identical to the official ModelScope files (checked 2026-12).
+        # Much faster outside China (ModelScope single-stream ~0.3 MB/s from AWS).
+        - {type: hf, repo_id: sunshk/AIGCQA-30K, allow_patterns: ["*.zip"], expect: {min_images: 19000}}
         - {type: modelscope, repo_id: lcysyzxdxc/AIGCQA-30K-Image, expect: {min_images: 19000}}
         - type: url
           urls:
