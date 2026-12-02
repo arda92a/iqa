@@ -29,7 +29,7 @@ def flatten(d: dict, prefix: str = "") -> dict[str, float]:
 
 
 class WandbLogger:
-    def __init__(self, cfg: DictConfig, run_dir: Path, is_main: bool, run_name: str):
+    def __init__(self, cfg: DictConfig, run_dir: Path, is_main: bool, run_name: str, run_id: str | None = None):
         self.run = None
         self.cfg = cfg
         w = cfg.wandb
@@ -42,6 +42,7 @@ class WandbLogger:
             project=w.project, entity=w.entity, group=w.group or cfg.exp_name, name=run_name,
             tags=list(w.tags or []) + [cfg.method], notes=w.notes, mode=w.mode, dir=str(run_dir),
             config=OmegaConf.to_container(cfg, resolve=True), job_type="train",
+            **({"id": run_id, "resume": "allow"} if run_id else {}),
         )
         wandb.define_metric("trainer/global_step")
         wandb.define_metric("train/*", step_metric="trainer/global_step")

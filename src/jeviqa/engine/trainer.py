@@ -13,12 +13,12 @@ from datetime import timedelta
 from pathlib import Path
 
 import torch
-from accelerate import Accelerator, InitProcessGroupKwargs
+from accelerate import Accelerator, DataLoaderConfiguration, InitProcessGroupKwargs
 from omegaconf import DictConfig, OmegaConf
 from transformers import get_cosine_schedule_with_warmup
 
 from ..models import CALIB_FILE, TRAINABLE_FILE, IQAModel, build_model
-from ..utils.io import output_root, save_json
+from ..utils.io import load_json, output_root, save_json
 from ..utils.logging import add_file_handler, get_logger
 from ..utils.seed import seed_everything
 from . import evaluator as ev
@@ -27,9 +27,16 @@ from .latency import measure_latency
 from .wandb_logger import WandbLogger
 
 log = get_logger(__name__)
+RESUME_DIR = "resume"      # <run_dir>/resume/{trainable.pt, state.pt}: periodic full training state
+STATE_FILE = "state.pt"
 
 
 def run_dir_for(cfg: DictConfig) -> Path:
+    if cfg.train.get("resume_from"):
+        rd = Path(str(cfg.train.resume_from)).expanduser()
+        rd = rd if rd.is_absolute() else (Path.cwd() / rd)
+        cfg.run_tag = rd.name
+        return rd.resolve()
     if not cfg.get("run_tag"):
         cfg.run_tag = time.strftime("%Y%m%d-%H%M%S")
     return output_root() / str(cfg.exp_name) / str(cfg.run_tag)
@@ -56,6 +63,38 @@ def evaluate_split(model, cfg, ents, part, device, desc, temps=None):
     return res, ev.compute_metrics(res, temps)
 
 
+def save_resume_state(core: IQAModel, opt, sched, run_dir: Path, state: dict) -> None:
+    """Atomic: write into resume.tmp then swap, so a crash mid-save never corrupts the last checkpoint."""
+    tmp, dst = run_dir / (RESUME_DIR + ".tmp"), run_dir / RESUME_DIR
+    core.save(tmp)
+    torch.save({**state, "optimizer": opt.state_dict(), "scheduler": sched.state_dict()}, tmp / STATE_FILE)
+    old = run_dir / (RESUME_DIR + ".old")
+    if dst.exists():
+        dst.rename(old)
+    tmp.rename(dst)
+    if old.exists():
+        import shutil
+
+        shutil.rmtree(old)
+
+
+def load_resume_state(run_dir: Path) -> tuple[dict | None, Path | None]:
+    """-> (state, weights_file). Full state from resume/, else weights-only fallback from best/ (epoch end)."""
+    full = run_dir / RESUME_DIR / STATE_FILE
+    if full.exists():
+        return torch.load(full, map_location="cpu", weights_only=False), run_dir / RESUME_DIR / TRAINABLE_FILE
+    best = run_dir / "best"
+    if (best / TRAINABLE_FILE).exists() and (best / "val_metrics.json").exists():
+        m = load_json(best / "val_metrics.json")
+        if not float(m.get("epoch", 0)).is_integer() or int(m.get("epoch", 0)) == 0:
+            raise RuntimeError(f"{best} is not an epoch-end fine-tuned checkpoint (epoch={m.get('epoch')})")
+        ep = int(m["epoch"])
+        return {"weights_only": True, "epoch": ep, "batches_done": 0, "step": int(m["step"]), "best": float(m["score"]),
+                "history": [{"epoch": float(ep), "step": int(m["step"]), "tag": m.get("tag", f"epoch{ep}"),
+                             "score": m["score"], "overall": m["overall"]}]}, best / TRAINABLE_FILE
+    raise FileNotFoundError(f"nothing to resume in {run_dir} (no {RESUME_DIR}/{STATE_FILE} and no best/)")
+
+
 def train(cfg: DictConfig) -> Path:
     mp = cfg.train.mixed_precision
     mp = "no" if mp in (None, False, "no", "none") else str(mp)  # YAML parses `no` as False
@@ -63,18 +102,25 @@ def train(cfg: DictConfig) -> Path:
         mixed_precision=mp,
         gradient_accumulation_steps=int(cfg.train.grad_accum),
         kwargs_handlers=[InitProcessGroupKwargs(timeout=timedelta(hours=3))],
+        # deterministic per-epoch shuffle (seed + epoch) -> a resumed epoch sees the same batch order
+        dataloader_config=DataLoaderConfiguration(use_seedable_sampler=True, data_seed=int(cfg.seed)),
     )
     seed_everything(int(cfg.seed))
     run_dir = run_dir_for(cfg)
     is_main = accelerator.is_main_process
+    resume, resume_weights = (load_resume_state(run_dir) if cfg.train.get("resume_from") else (None, None))
     if is_main:
         run_dir.mkdir(parents=True, exist_ok=True)
-        OmegaConf.save(cfg, run_dir / "config.yaml", resolve=True)
+        OmegaConf.save(cfg, run_dir / ("config_resumed.yaml" if resume else "config.yaml"), resolve=True)
         add_file_handler(run_dir / "train.log")
         log.info(f"run dir: {run_dir}\n{OmegaConf.to_yaml(cfg, resolve=True)}")
-    wb = WandbLogger(cfg, run_dir, is_main, run_name=f"{cfg.exp_name}/{cfg.run_tag}")
+    wandb_id = cfg.wandb.get("run_id") or (resume or {}).get("wandb_id")
+    wb = WandbLogger(cfg, run_dir, is_main, run_name=f"{cfg.exp_name}/{cfg.run_tag}", run_id=wandb_id)
 
     model = build_model(cfg)
+    if resume_weights is not None:
+        model.load_trainable(resume_weights)
+        log.info(f"resumed weights <- {resume_weights}")
     criterion = build_criterion(cfg).to(accelerator.device)
     val_ents = entries(cfg, "val")
     epochs = int(cfg.train.epochs)
@@ -99,7 +145,34 @@ def train(cfg: DictConfig) -> Path:
 
     best, step = -float("inf"), 0
     history = []
+    start_epoch, skip_batches = 0, 0
+    if resume:
+        best, step, history = float(resume["best"]), int(resume["step"]), list(resume["history"])
+        start_epoch, skip_batches = int(resume["epoch"]), int(resume["batches_done"])
+        if resume.get("weights_only"):
+            for _ in range(step):  # optimizer moments are lost; scheduler is put back at `step`
+                sched.step()
+            log.warning(f"weights-only resume from best/ (epoch {start_epoch} end): AdamW moments re-initialised")
+            if cfg.train.get("zeroshot_metrics"):
+                m0 = load_json(cfg.train.zeroshot_metrics)
+                history.insert(0, {"epoch": 0.0, "step": 0, "tag": "epoch0_zeroshot(imported)",
+                                   "score": m0["score"], "overall": m0["overall"]})
+        else:
+            opt.load_state_dict(resume["optimizer"])
+            sched.load_state_dict(resume["scheduler"])
+        log.info(f"RESUME: epoch {start_epoch + 1}/{epochs}, global step {step}/{total}, "
+                 f"skipping {skip_batches} batches, best so far {best:.4f}")
+        if start_epoch >= epochs:
+            log.warning("training already finished -> going straight to final evaluation")
     eval_every = cfg.train.get("eval_every_steps")
+    ckpt_every = int(cfg.train.get("checkpoint_every_steps") or 0)
+
+    def checkpoint(epoch_idx: int, batches_done: int):
+        if is_main:
+            save_resume_state(accelerator.unwrap_model(model), opt, sched, run_dir, {
+                "epoch": epoch_idx, "batches_done": batches_done, "step": step, "best": best,
+                "history": history, "wandb_id": wb.run.id if wb.active else wandb_id})
+        accelerator.wait_for_everyone()
 
     def do_eval(epoch_value: float, tag: str):
         nonlocal best
@@ -120,12 +193,12 @@ def train(cfg: DictConfig) -> Path:
             core.train()
         accelerator.wait_for_everyone()
 
-    if cfg.train.get("eval_before_training", True) or epochs == 0:
+    if resume:
+        pass  # epoch-0 / earlier evals are already in `history` (and in the resumed W&B run)
+    elif cfg.train.get("eval_before_training", True) or epochs == 0:
         do_eval(0.0, "epoch0_zeroshot")
     elif cfg.train.get("zeroshot_metrics") and is_main:
         # reuse a previously computed zero-shot val result (e.g. <old_run>/best/val_metrics.json) as epoch 0
-        from ..utils.io import load_json
-
         m = load_json(cfg.train.zeroshot_metrics)
         history.append({"epoch": 0.0, "step": 0, "tag": "epoch0_zeroshot(imported)", "score": m["score"],
                         "overall": m["overall"]})
@@ -135,10 +208,16 @@ def train(cfg: DictConfig) -> Path:
 
     t_start = time.time()
     gnorm = None
-    for epoch in range(epochs):
+    step0 = step
+    for epoch in range(start_epoch, epochs):
         model.train()
         ep_loss, ep_n, t_ep = 0.0, 0, time.time()
-        for batch in train_loader:
+        train_loader.set_epoch(epoch)
+        loader, batches_done = train_loader, 0
+        if skip_batches:
+            loader, batches_done = accelerator.skip_first_batches(train_loader, skip_batches), skip_batches
+            skip_batches = 0
+        for batch in loader:
             with accelerator.accumulate(model):
                 out = model(batch["inputs"], **batch.get("model_kwargs", {}))
                 loss, logs = criterion(out, batch["targets"])
@@ -150,6 +229,7 @@ def train(cfg: DictConfig) -> Path:
                 opt.zero_grad(set_to_none=True)
             ep_loss += logs["loss"]
             ep_n += 1
+            batches_done += 1
             if not accelerator.sync_gradients:
                 continue
             sched.step()
@@ -162,9 +242,11 @@ def train(cfg: DictConfig) -> Path:
                         **{f"train/{k}": v for k, v in logs.items()}})
             if is_main and step % int(cfg.train.log_every) == 0:
                 log.info(f"ep {epoch + 1}/{epochs} step {step}/{total} loss {logs['loss']:.4f} "
-                         f"lr {sched.get_last_lr()[-1]:.2e} ({(time.time() - t_start) / step:.2f}s/step)")
+                         f"lr {sched.get_last_lr()[-1]:.2e} ({(time.time() - t_start) / (step - step0):.2f}s/step)")
             if eval_every and step % int(eval_every) == 0 and step % steps_per_epoch != 0:
                 do_eval(frac_epoch, f"step{step}")
+            if ckpt_every and step % ckpt_every == 0 and batches_done < len(train_loader):
+                checkpoint(epoch, batches_done)
         # ---- epoch end
         ep_stats = torch.tensor([ep_loss, ep_n], device=accelerator.device)
         ep_stats = accelerator.reduce(ep_stats, reduction="sum")
@@ -174,6 +256,8 @@ def train(cfg: DictConfig) -> Path:
         do_eval(float(epoch + 1), f"epoch{epoch + 1}")
         if is_main and cfg.train.save_last:
             accelerator.unwrap_model(model).save(run_dir / "last")
+        if ckpt_every:
+            checkpoint(epoch + 1, 0)
 
     accelerator.wait_for_everyone()
     if is_main:

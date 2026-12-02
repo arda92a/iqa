@@ -48,6 +48,11 @@ python scripts/06_benchmark_speed.py --methods qalign jev generative --data aigi
 ```
 Çoklu GPU: `accelerate launch --num_processes 4 --mixed_precision bf16 scripts/04_train.py`
 
+Crash sonrası devam: her `train.checkpoint_every_steps` (varsayılan 100) adımda `<run>/resume/` güncellenir
+(LoRA + optimizer + scheduler + veri konumu). `python scripts/04_train.py train.resume_from=<run_dir>` aynı
+adımdan, aynı batch sırasıyla ve aynı W&B run'ına devam eder. `resume/` yoksa `best/` (son epoch sonu) kullanılır.
+Uzun koşuları `tmux` içinde başlat.
+
 Yardımcılar: `scripts/inspect_dataset.py <ad>` (tablo/kolon kontrolü), `scripts/predict.py` (CSV'den skor),
 `scripts/aggregate_results.py <output_root>/<exp>` (çoklu split için ortalama ± std).
 

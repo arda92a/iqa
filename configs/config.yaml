@@ -23,6 +23,7 @@ wandb:
   entity: null             # takım/kullanıcı adı (null -> varsayılan)
   mode: online             # online | offline | disabled
   group: null              # null -> exp_name
+  run_id: null             # devam ettirilecek W&B run id'si (resume'da otomatik)
   tags: []
   notes: null
   log_every_steps: 10      # train/loss, lr ... her N optimizer adımında
@@ -112,6 +113,8 @@ train:
   log_every: 10             # konsol
   eval_before_training: true  # epoch 0 = zero-shot sonucu (W&B'de epoch=0)
   zeroshot_metrics: null      # eval_before_training=false iken: önceki run'ın zero-shot val_metrics.json'u epoch 0 olarak loglanır
+  checkpoint_every_steps: 100 # <run_dir>/resume/ (LoRA + optimizer + scheduler + konum); 0 -> kapalı
+  resume_from: null           # <run_dir>: kaldığı yerden devam (resume/ yoksa best/ = son epoch sonu)
   eval_every_steps: null    # null -> sadece epoch sonlarında
   save_last: false
   split_seeds: null         # örn. [0,1,2,3,4] -> random_seed{k} split'lerinde ardışık run + özet
