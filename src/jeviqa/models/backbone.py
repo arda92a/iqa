@@ -142,11 +142,45 @@ class VLMBackbone(nn.Module):
             logits = self.model(**kw).logits
         return logits[:, -keep:]
 
+    def _text_model(self):
+        """The LLM decoder stack (module with .layers / .norm / .embed_tokens), vision tower excluded."""
+        cache = self.__dict__.get("_text_cache")  # plain attribute: must NOT be registered as a submodule
+        if cache is None or cache[0] is not self.model:
+            tm = next((m for _, m in self.model.named_modules()
+                       if hasattr(m, "layers") and hasattr(m, "norm") and hasattr(m, "embed_tokens")), None)
+            self.__dict__["_text_cache"] = cache = (self.model, tm)
+        return cache[1]
+
     def forward(self, inputs: dict, layers=(-1,)):
-        """Returns ([hidden_state(B, L, D) for each requested layer], attention_mask(B, L))."""
+        """Returns ([hidden_state(B, L, D) for each requested layer], attention_mask(B, L)).
+
+        Layer indices follow HF `hidden_states` (0 = embeddings, N = final norm output, negatives allowed), but
+        only the requested layers are captured via forward hooks: `output_hidden_states=True` keeps all N+1
+        (B, L, D) tensors alive, which OOMs 24 GB GPUs at eval batch 16 on a 7B model.
+        """
         kw = dict(inputs)
-        kw.update(output_hidden_states=True, return_dict=True, use_cache=False, **self._extra_fwd)
-        with self._autocast(inputs["input_ids"].device):
-            out = self.model(**kw)
-        hs = out.hidden_states
-        return [hs[i] for i in layers], inputs["attention_mask"]
+        kw.update(return_dict=True, use_cache=False, **self._extra_fwd)
+        tm = self._text_model()
+        n = len(tm.layers) if tm is not None else None
+        idx = [i if i >= 0 else n + 1 + i for i in layers] if n is not None else None
+        if idx is None or 0 in idx:  # embeddings = merged image+text inputs_embeds -> use the HF path
+            kw["output_hidden_states"] = True
+            with self._autocast(inputs["input_ids"].device):
+                hs = self.model(**kw).hidden_states
+            return [hs[i] for i in layers], inputs["attention_mask"]
+        captured, hooks = {}, []
+
+        def grab(i):
+            def hook(_mod, _args, out):
+                captured.setdefault(i, out[0] if isinstance(out, tuple) else out)  # first call (not GC recompute)
+            return hook
+
+        for i in set(idx):
+            hooks.append((tm.norm if i == n else tm.layers[i - 1]).register_forward_hook(grab(i)))
+        try:
+            with self._autocast(inputs["input_ids"].device):
+                self.model(**kw)
+        finally:
+            for h in hooks:
+                h.remove()
+        return [captured[i] for i in idx], inputs["attention_mask"]
