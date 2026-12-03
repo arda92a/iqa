@@ -8,12 +8,12 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_all_experiments_load_on_top_of_central():
     for p in sorted(EXPERIMENTS_DIR.rglob("*.yaml")):
         cfg = load_config([f"experiment={experiment_name(p)}"])
-        assert cfg.exp_name and cfg.tasks and cfg.model.name_or_path and cfg.method in ("jev", "qalign"), p
+        assert cfg.exp_name and cfg.tasks and cfg.model.name_or_path and cfg.method in ("jev", "qalign", "regression"), p
         assert Path(cfg.paths.data_root).is_absolute()
 
 
-def test_central_default_is_exp01():
-    cfg = load_config()
+def test_exp01_qalign_baseline():
+    cfg = load_config(["experiment=exp01_qalign_baseline"])
     assert cfg.experiment == "exp01_qalign_baseline" and cfg.exp_name == "exp01_qalign_baseline"
     assert cfg.method == "qalign" and cfg.tasks == ["quality"]
     assert cfg.data.train[0].name == "aigiqa20k" and cfg.wandb.project == "jev-iqa"
@@ -25,3 +25,12 @@ def test_overrides_and_chains():
     assert cfg.train.lr == 3e-5 and cfg.data.train[0].split == "official_seed1"
     cfg = load_config(["experiment=drafts/ablations/qwen3b"])
     assert cfg.method == "jev" and cfg.exp_name == "abl_qwen3b" and cfg.data.cross_eval[0].name == "aigciqa2023"
+
+
+def test_exp02_inherits_exp01_setup():
+    a, b = load_config(["experiment=exp01_qalign_baseline"]), load_config(["experiment=exp02_linear_mse"])
+    assert b.method == "regression" and b.calibration.enabled is False
+    assert b.regression.prompt == a.qalign.prompts.quality  # same question, only head + loss differ
+    for k in ("batch_size", "grad_accum", "lr", "epochs"):
+        assert a.train[k] == b.train[k]
+    assert a.data.train == b.data.train and a.model.lora == b.model.lora

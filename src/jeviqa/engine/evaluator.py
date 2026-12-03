@@ -61,6 +61,16 @@ def compute_metrics(res: dict, temperatures: dict | None = None) -> dict:
     out = {"overall": {}, "by_dataset": defaultdict(dict)}
     for ti, t in enumerate(res["tasks"]):
         z = res["logits"][t]
+        if z.ndim == 1:  # scalar regression output: no distribution -> no calibration metrics
+            y = res["mos"][:, ti]
+            if np.all(np.isnan(y)):
+                continue
+            out["overall"][t] = regression_metrics(z, y)
+            for d in np.unique(dsets):
+                sel = (dsets == d) & ~np.isnan(y)
+                if sel.sum() >= 3:
+                    out["by_dataset"][d][t] = regression_metrics(z[sel], y[sel])
+            continue
         K = z.shape[1]
         centers = np.arange(1, K + 1)
         p_raw = _softmax(z)
@@ -91,7 +101,7 @@ def calibrate(res: dict) -> dict[str, float]:
     for ti, t in enumerate(res["tasks"]):
         y = res["mos"][:, ti]
         sel = ~np.isnan(y)
-        if sel.sum() >= 10:
+        if res["logits"][t].ndim == 2 and sel.sum() >= 10:
             temps[t] = fit_temperature(res["logits"][t][sel], res["soft"][sel, ti])
     return temps
 
@@ -101,6 +111,10 @@ def save_predictions(res: dict, path: str | Path, temperatures: dict | None = No
     df = pd.DataFrame({"id": res["ids"], "dataset": res["datasets"]})
     for ti, t in enumerate(res["tasks"]):
         z = res["logits"][t]
+        if z.ndim == 1:
+            df[f"{t}_pred"] = z
+            df[f"{t}_gt"] = res["mos"][:, ti]
+            continue
         K = z.shape[1]
         p = _softmax(z, temperatures.get(t, 1.0))
         c = np.arange(1, K + 1)

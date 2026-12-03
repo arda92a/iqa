@@ -7,8 +7,9 @@ Tüm sonuçlar W&B'de `jev-iqa` projesinde, her deney kendi `group`'unda toplan�
 | # | Config | Durum | Ne ölçüyor |
 |---|---|---|---|
 | 0 | `exp00_smoke` | Her sunucu kurulumunda bir kez | Pipeline sağlam mı (3B, 64 örnek, 1 epoch) |
-| 1 | `exp01_qalign_baseline` | **Sıradaki** | LM-head baseline: doğruluk + latency (AIGIQA-20K) |
-| 2+ | (birlikte belirlenecek) | — | Jev karar başlıkları ve ablation'lar (`configs/experiments/drafts/`) |
+| 1 | `exp01_qalign_baseline` | Bitti | LM-head baseline: doğruluk + latency (AIGIQA-20K) |
+| 2 | `exp02_linear_mse` | **Sıradaki** | LM head bypass: son gizli durum → Linear → skaler, MSE |
+| 3+ | (birlikte belirlenecek) | — | Jev karar başlıkları ve ablation'lar (`configs/experiments/drafts/`) |
 
 ---
 
@@ -48,3 +49,34 @@ Sadece zero-shot sayısı (eğitimsiz) istenirse: `python scripts/04_train.py tr
 
 ### Makale tablosu için kaydedilecekler
 SRCC / PLCC (test, zero-shot ve fine-tuned), ms/görsel (bs=1), görsel/s (bs=8), GPU modeli (`latency/gpu` summary'de).
+
+### Sonuç (L4 24 GB, g6.2xlarge, run `20261201-094938`)
+
+| | val SRCC | val PLCC | test SRCC | test PLCC |
+|---|---|---|---|---|
+| Zero-shot (epoch 0) | 0.6957 | 0.7066 | – | – |
+| Epoch 1 | 0.8680 | 0.9016 | | |
+| Epoch 2 (best) | 0.8728 | 0.9036 | **0.8790** | **0.9031** |
+
+Latency (L4): bs1 946 ms/görsel (forward 926), bs8 1063 ms/görsel; peak 16.4 / 18.6 GB. Kalibrasyon T = 3.06.
+Not: epoch 2, crash sonrası `best/` (epoch 1 sonu) üzerinden devam ettirildi (AdamW momentleri sıfırlandı).
+
+---
+
+## Deney 2: Ham regresyon başlığı (vanilla linear head + MSE)
+
+| | |
+|---|---|
+| Model | Qwen2.5-VL-7B-Instruct + LoRA (Deney 1 ile aynı). LM head **kullanılmaz** |
+| Başlık | Son LLM katmanında **son token'ın** gizli durumu (3584-d) → `Linear(3584 → 1)` → skaler skor |
+| Kayıp | Standart MSE, hedef MOS [1, 5] |
+| Prompt | Deney 1 ile birebir aynı soru (cevap prefix'i yok; son token = asistan turunun başı) |
+| Başlangıç | Linear ağırlık 0, bias 3.0 (skala ortası). Eğitimsiz model sabit 3.0 verir, bu yüzden zero-shot epoch 0 yok |
+| Hiperparametre | Deney 1 ile aynı (bs 2 × accum 8, LoRA lr 1e-4, 2 epoch). Başlık lr 1e-3 |
+| Kayıt | Her epoch val, test, latency. Dağılım olmadığı için kalibrasyon/ECE yok |
+
+Deney 1'e göre tek değişken: **kelime-logit + CE** yerine **doğrusal başlık + MSE**.
+
+```bash
+python scripts/04_train.py                      # config.yaml -> experiment: exp02_linear_mse
+```

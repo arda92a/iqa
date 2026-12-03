@@ -21,7 +21,11 @@ def model_class(method: str):
         from .level_lm import LevelTokenIQA
 
         return LevelTokenIQA
-    raise ValueError(f"unknown method '{method}' (jev | qalign)")
+    if method == "regression":
+        from .regression import RegressionIQA
+
+        return RegressionIQA
+    raise ValueError(f"unknown method '{method}' (jev | qalign | regression)")
 
 
 def build_model(cfg: DictConfig, backbone=None) -> IQAModel:

@@ -5,7 +5,7 @@
 #  override'ları (örn. `python scripts/04_train.py train.lr=5e-5`).
 # =====================================================================================
 
-experiment: exp01_qalign_baseline     # -> configs/experiments/exp01_qalign_baseline.yaml
+experiment: exp02_linear_mse          # -> configs/experiments/exp02_linear_mse.yaml
 
 # ------------------------------------------------------------------ paths / environment
 paths:
@@ -35,7 +35,7 @@ exp_name: ${experiment}
 run_tag: null              # null -> zaman damgası
 seed: 42
 
-method: jev                # jev (karar başlıkları) | qalign (LM-head level-token baseline)
+method: jev                # jev (karar başlıkları) | qalign (LM-head level-token) | regression (linear + MSE)
 tasks: [quality, align]
 
 model:
@@ -87,6 +87,13 @@ qalign:
     align: "The alignment of this image with the prompt is {level}."
   binning: equal_interval   # MOS[1,5] -> seviye: equal_interval (Q-Align) | round
   loss_on: answer           # answer: tüm cevap token'larında CE | level: sadece seviye token'ında CE
+
+# ---- method: regression --------------------------------------------------------------
+regression:
+  prompt: "Rate the overall quality of this image: excellent, good, fair, poor, bad."   # {prompt} = T2I istemi
+  pooling: last             # last: son token'ın gizli durumu | mean
+  layer: -1                 # hangi LLM katmanı (-1 = son)
+  init_bias: 3.0            # Linear(hidden->1): ağırlık 0, bias skala ortası -> başlangıç tahmini 3.0
 
 # ------------------------------------------------------------------ data
 data:

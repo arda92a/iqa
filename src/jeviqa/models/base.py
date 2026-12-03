@@ -2,6 +2,7 @@
 
 Contract used by the generic trainer / evaluator:
     forward(inputs, **model_kwargs) -> {task: logits over K rating bins (B, K)}   (eval / jev training)
+                                     or {task: raw scalar score (B,)}             (regression)
                                      or {"lm_loss": tensor}                       (qalign training, lm_labels given)
 """
 from __future__ import annotations

@@ -2,6 +2,7 @@
 """Adım 6: aynı backbone ve görsellerle gecikme / throughput karşılaştırması (sonuçlar W&B'ye de gider).
 
   qalign     : LM-head level-token (Deney 1), görev başına 1 forward
+  regression : son gizli durum -> Linear -> skaler (Deney 2), tek forward
   jev        : karar başlıkları, tüm görevler için TEK forward
   generative : serbest açıklama + skor, generate() (System-2)
 
@@ -63,7 +64,7 @@ def main():
         c = OmegaConf.merge(cfg, {"model": {"lora": {"enabled": False}, "gradient_checkpointing": False}})
         backbone = VLMBackbone(c.model)
     for meth in args.methods:
-        if meth in ("jev", "qalign") and meth not in models:
+        if meth in ("jev", "qalign", "regression") and meth not in models:
             c = OmegaConf.merge(cfg, {"method": meth, "model": {"lora": {"enabled": False}}})
             models[meth] = build_model(c, backbone=backbone)
     rows = []

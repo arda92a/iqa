@@ -32,7 +32,8 @@ Katkılar (makaledeki iddialar bunlarla sınırlı tutulmalı):
 
 | Yöntem | AGIQA-3K Q | AGIQA-3K A | AIGCIQA2023 Q | AIGCIQA2023 A | AIGIQA-20K Q |
 |---|---|---|---|---|---|
-| LM-head level-token, zero-shot + fine-tuned (Deney 1, `exp01_qalign_baseline`) | | | | | |
+| LM-head level-token, zero-shot + fine-tuned (Deney 1, `exp01_qalign_baseline`) | | | | | 0.879 / 0.903 |
+| Linear head + MSE (Deney 2, `exp02_linear_mse`) | | | | | |
 | Literatürden: CLIP tabanlı (IPCE, CLIP-AGIQA…), Q-Align, DeQA-Score, MA-AGIQA… | makalelerden | | | | |
 | **Jev-IQA (Qwen2.5-VL-7B)** | `drafts/agiqa3k_qwen7b` | | `drafts/aigciqa2023_qwen7b` | | `drafts/aigiqa20k_qwen7b` |
 | Jev-IQA joint | `drafts/joint_qwen7b` | | | | |

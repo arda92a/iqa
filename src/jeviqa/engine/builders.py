@@ -24,6 +24,8 @@ def build_collator(cfg: DictConfig, processor, train: bool):
                             bool(cfg.labels.use_rater_std), float(cfg.labels.min_sigma))
     if cfg.method == "qalign":
         return QAlignCollator(processor, cfg.tasks, cfg.qalign, targets, train=train)
+    if cfg.method == "regression":
+        return JevCollator(processor, cfg.tasks, cfg.regression.prompt, targets)
     return JevCollator(processor, cfg.tasks, cfg.prompt_template, targets)
 
 
@@ -45,9 +47,11 @@ def build_loader(cfg: DictConfig, processor, ents: list[dict], part: str, train:
 
 
 def build_criterion(cfg: DictConfig):
-    from ..losses import JevLoss, LMLoss
+    from ..losses import JevLoss, LMLoss, RegressionLoss
 
     if cfg.method == "qalign":
         return LMLoss()
+    if cfg.method == "regression":
+        return RegressionLoss(cfg.tasks)
     return JevLoss(cfg.tasks, int(cfg.head.num_bins), cfg.loss.w_kl, cfg.loss.w_plcc, cfg.loss.w_rank,
                    OmegaConf.to_container(cfg.loss.task_weights, resolve=True))

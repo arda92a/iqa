@@ -36,7 +36,8 @@ def main():
         pred = model.predict(to_device(col(items)["inputs"], device), calibrated=True)
         for t, d in pred.items():
             for k in ("score", "std", "entropy"):
-                outs[f"{t}_{k}"] += d[k].cpu().tolist()
+                v = d.get(k)
+                outs[f"{t}_{k}"] += v.cpu().tolist() if v is not None else [float("nan")] * len(items)
     for k, v in outs.items():
         df[k] = v
     df.to_csv(args.output, index=False)

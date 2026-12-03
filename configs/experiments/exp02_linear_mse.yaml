@@ -1,0 +1,28 @@
+# Deney 2: Ham regresyon başlığı (vanilla linear head + MSE)
+#  - Model   : Qwen2.5-VL-7B (+ LoRA, Deney 1 ile aynı), LM head BYPASS edilir
+#  - Başlık  : son LLM katmanında SON token'ın gizli durumu -> Linear(hidden_dim -> 1) -> skaler skor (1..5)
+#  - Kayıp   : standart MSE (L2), hedef = MOS [1, 5]'e normalize
+#  - Prompt  : Deney 1 ile birebir aynı soru (tek fark: kelime/logit yerine doğrusal başlık + MSE)
+#  - Veri    : AIGIQA-20K resmi split, sadece quality
+#  - Kayıt   : epoch 0 = zero-shot (eğitilmemiş başlık -> sabit 3.0, anlamsız; bu yüzden kapalı),
+#              her epoch val, final test + latency -> W&B. Dağılım yok => kalibrasyon yok.
+_base_: [exp01_qalign_baseline.yaml]
+
+method: regression
+tasks: [quality]
+
+regression:
+  prompt: "Rate the overall quality of this image: excellent, good, fair, poor, bad."
+  pooling: last
+  layer: -1
+  init_bias: 3.0
+
+train:
+  head_lr: 1.0e-3          # Linear başlık (LoRA lr = 1e-4, Deney 1 ile aynı)
+  eval_before_training: false
+  zeroshot_metrics: null
+
+calibration: {enabled: false}
+
+wandb:
+  tags: [exp02, baseline, regression, linear, mse, aigiqa20k]

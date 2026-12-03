@@ -67,6 +67,31 @@ class JevLoss(nn.Module):
         return total, logs
 
 
+class RegressionLoss(nn.Module):
+    """regression: plain MSE between the scalar prediction and the MOS (on the [1, K] scale), masked per task."""
+
+    def __init__(self, tasks):
+        super().__init__()
+        self.tasks = list(tasks)
+
+    def forward(self, preds: dict[str, torch.Tensor], targets: dict[str, torch.Tensor]):
+        total = 0.0
+        logs: dict[str, float] = {}
+        for ti, t in enumerate(self.tasks):
+            z = preds[t].float()
+            m = targets["mask"][:, ti]
+            if not bool(m.any()):
+                total = total + z.sum() * 0.0  # keep graph for DDP
+                continue
+            mse = F.mse_loss(z[m], targets["mos"][m, ti].float())
+            total = total + mse
+            logs[f"{t}/mse"] = mse.item()
+        if not torch.is_tensor(total):
+            total = torch.zeros((), device=next(iter(preds.values())).device, requires_grad=True)
+        logs["loss"] = float(total.detach())
+        return total, logs
+
+
 class LMLoss(nn.Module):
     """qalign: the model already computed next-token CE on the answer tokens."""
 
