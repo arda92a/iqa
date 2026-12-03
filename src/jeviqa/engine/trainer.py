@@ -55,6 +55,12 @@ def _param_groups(model: IQAModel, cfg: DictConfig):
     return groups
 
 
+def _free_cuda() -> None:
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
 def evaluate_split(model, cfg, ents, part, device, desc, temps=None):
     loader = build_loader(cfg, model.processor, ents, part, train=False)
     t0 = time.perf_counter()
@@ -177,6 +183,7 @@ def train(cfg: DictConfig) -> Path:
     def do_eval(epoch_value: float, tag: str):
         nonlocal best
         accelerator.wait_for_everyone()
+        _free_cuda()  # give the eval batch the memory the training step's allocator cache was holding
         if is_main:
             core = accelerator.unwrap_model(model)
             res, m = evaluate_split(core, cfg, val_ents, "val", accelerator.device, f"val@{tag}")
@@ -191,6 +198,7 @@ def train(cfg: DictConfig) -> Path:
             wb.log_metrics("val", m, {"epoch": epoch_value, "val/best_score": best,
                                       "val/eval_seconds": res["eval_seconds"]})
             core.train()
+        _free_cuda()
         accelerator.wait_for_everyone()
 
     if resume:

@@ -19,7 +19,7 @@ data:
 train:
   epochs: 2
   batch_size: 2          # 24 GB GPU (A10G): bs=4 OOM; efektif batch = 2 x 8 = 16
-  eval_batch_size: 16
+  eval_batch_size: 8      # 16 -> 24 GB'de eğitim ortasındaki val'da vision tower OOM (exp02); bs8 görsel başına yavaş değil
   grad_accum: 8
   lr: 1.0e-4
   eval_before_training: true
