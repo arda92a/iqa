@@ -5,7 +5,7 @@
 #  override'ları (örn. `python scripts/04_train.py train.lr=5e-5`).
 # =====================================================================================
 
-experiment: exp02_linear_mse          # -> configs/experiments/exp02_linear_mse.yaml
+experiment: exp03_dist_mlp_l1         # -> configs/experiments/exp03_dist_mlp_l1.yaml
 
 # ------------------------------------------------------------------ paths / environment
 paths:
@@ -35,7 +35,7 @@ exp_name: ${experiment}
 run_tag: null              # null -> zaman damgası
 seed: 42
 
-method: jev                # jev (karar başlıkları) | qalign (LM-head level-token) | regression (linear + MSE)
+method: jev                # jev | qalign (LM-head level-token) | regression (skaler başlık) | dist (K-olasılık başlığı)
 tasks: [quality, align]
 
 model:
@@ -94,6 +94,23 @@ regression:
   pooling: last             # last: son token'ın gizli durumu | mean
   layer: -1                 # hangi LLM katmanı (-1 = son)
   init_bias: 3.0            # Linear(hidden->1): ağırlık 0, bias skala ortası -> başlangıç tahmini 3.0
+  head: linear              # linear | mlp (hidden_dim -> 1)
+  hidden_dim: 1024          # sadece mlp
+  activation: gelu
+  dropout: 0.0
+  loss: mse                 # mse | l1
+
+# ---- method: dist (Jev-style ayrık olasılık başlığı) ---------------------------------
+dist:
+  prompt: "Rate the overall quality of this image: excellent, good, fair, poor, bad."
+  pooling: last
+  layer: -1
+  num_bins: 5               # p = softmax(MLP(h)) over 1..K; skor = sum_j j * p_j
+  head: mlp                 # mlp: Linear(hidden, hidden_dim) -> act -> Linear(hidden_dim, K)
+  hidden_dim: 1024
+  activation: gelu
+  dropout: 0.0
+  loss: l1                  # beklenen skor üzerinde l1 | mse (dağılımın şekli serbest)
 
 # ------------------------------------------------------------------ data
 data:

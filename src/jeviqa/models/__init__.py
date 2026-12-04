@@ -25,7 +25,11 @@ def model_class(method: str):
         from .regression import RegressionIQA
 
         return RegressionIQA
-    raise ValueError(f"unknown method '{method}' (jev | qalign | regression)")
+    if method == "dist":
+        from .regression import DistributionIQA
+
+        return DistributionIQA
+    raise ValueError(f"unknown method '{method}' (jev | qalign | regression | dist)")
 
 
 def build_model(cfg: DictConfig, backbone=None) -> IQAModel:

@@ -16,7 +16,11 @@ def entries(cfg: DictConfig, key: str) -> list[dict]:
 
 
 def num_bins(cfg: DictConfig) -> int:
-    return len(cfg.qalign.levels) if cfg.method == "qalign" else int(cfg.head.num_bins)
+    if cfg.method == "qalign":
+        return len(cfg.qalign.levels)
+    if cfg.method == "dist":
+        return int(cfg.dist.num_bins)
+    return int(cfg.head.num_bins)
 
 
 def build_collator(cfg: DictConfig, processor, train: bool):
@@ -24,8 +28,8 @@ def build_collator(cfg: DictConfig, processor, train: bool):
                             bool(cfg.labels.use_rater_std), float(cfg.labels.min_sigma))
     if cfg.method == "qalign":
         return QAlignCollator(processor, cfg.tasks, cfg.qalign, targets, train=train)
-    if cfg.method == "regression":
-        return JevCollator(processor, cfg.tasks, cfg.regression.prompt, targets)
+    if cfg.method in ("regression", "dist"):
+        return JevCollator(processor, cfg.tasks, cfg[cfg.method].prompt, targets)
     return JevCollator(processor, cfg.tasks, cfg.prompt_template, targets)
 
 
@@ -52,6 +56,8 @@ def build_criterion(cfg: DictConfig):
     if cfg.method == "qalign":
         return LMLoss()
     if cfg.method == "regression":
-        return RegressionLoss(cfg.tasks)
+        return RegressionLoss(cfg.tasks, str(cfg.regression.get("loss", "mse")))
+    if cfg.method == "dist":
+        return RegressionLoss(cfg.tasks, str(cfg.dist.get("loss", "l1")), int(cfg.dist.num_bins))
     return JevLoss(cfg.tasks, int(cfg.head.num_bins), cfg.loss.w_kl, cfg.loss.w_plcc, cfg.loss.w_rank,
                    OmegaConf.to_container(cfg.loss.task_weights, resolve=True))

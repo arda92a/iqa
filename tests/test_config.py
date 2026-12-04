@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_all_experiments_load_on_top_of_central():
     for p in sorted(EXPERIMENTS_DIR.rglob("*.yaml")):
         cfg = load_config([f"experiment={experiment_name(p)}"])
-        assert cfg.exp_name and cfg.tasks and cfg.model.name_or_path and cfg.method in ("jev", "qalign", "regression"), p
+        assert cfg.exp_name and cfg.tasks and cfg.model.name_or_path and cfg.method in ("jev", "qalign", "regression", "dist"), p
         assert Path(cfg.paths.data_root).is_absolute()
 
 

@@ -25,3 +25,29 @@ def test_scalar_outputs_in_metrics_and_predictions(tmp_path):
     assert ev.calibrate(res) == {}
     df = ev.save_predictions(res, tmp_path / "p.csv")
     assert list(df.columns) == ["id", "dataset", "quality_pred", "quality_gt"]
+
+
+def test_dist_loss_supervises_expected_score_only():
+    from jeviqa.losses import RegressionLoss
+
+    crit = RegressionLoss(["quality"], "l1", 5)
+    z = torch.zeros(2, 5, requires_grad=True)          # uniform -> score 3
+    mos = torch.tensor([[3.0], [5.0]])
+    loss, logs = crit({"quality": z}, {"mos": mos, "mask": ~torch.isnan(mos)})
+    assert abs(float(loss) - 1.0) < 1e-6 and "quality/l1" in logs
+    loss.backward()
+    assert z.grad[1, 4] < 0 < z.grad[1, 0]   # gradient descent moves mass of sample 2 towards level 5
+
+
+def test_accuracy_uses_raw_probs_not_temperature(tmp_path):
+    rng = np.random.default_rng(1)
+    y = rng.uniform(1, 5, 80)
+    z = np.stack([-(np.arange(1, 6) - v) ** 2 for v in y + rng.normal(0, 0.3, 80)])
+    res = {"tasks": ["quality"], "logits": {"quality": z}, "mos": y[:, None], "soft": np.full((80, 1, 5), 0.2),
+           "ids": [str(i) for i in range(80)], "datasets": ["d"] * 80}
+    raw, cal = ev.compute_metrics(res), ev.compute_metrics(res, {"quality": 5.0})
+    assert raw["overall"]["quality"]["srcc"] == cal["overall"]["quality"]["srcc"]
+    assert "with_T" in cal["overall"]["quality"] and "calib_T" in cal["overall"]["quality"]
+    df = ev.save_predictions(res, tmp_path / "p.csv", {"quality": 5.0})
+    mu = (np.exp(z) / np.exp(z).sum(1, keepdims=True) * np.arange(1, 6)).sum(1)
+    assert np.allclose(df["quality_pred"], mu) and "quality_logit5" in df

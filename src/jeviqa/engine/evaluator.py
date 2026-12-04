@@ -80,10 +80,14 @@ def compute_metrics(res: dict, temperatures: dict | None = None) -> dict:
             continue
 
         def block(sel):
-            m = regression_metrics((p_cal[sel] * centers).sum(1), y[sel])
+            # accuracy = the model's own prediction (T=1); temperature only changes calibration metrics.
+            # (score under T is kept as `with_T` for reference: softmax(z/T) shifts the expected value)
+            m = regression_metrics((p_raw[sel] * centers).sum(1), y[sel])
             m["calib_raw"] = calibration_metrics(p_raw[sel], y[sel], s[sel])
             if t in temperatures:
                 m["calib_T"] = calibration_metrics(p_cal[sel], y[sel], s[sel])
+                wt = regression_metrics((p_cal[sel] * centers).sum(1), y[sel])
+                m["with_T"] = {k: wt[k] for k in ("srcc", "plcc") if k in wt}
             return m
 
         out["overall"][t] = block(np.ones(len(y), bool))
@@ -116,14 +120,16 @@ def save_predictions(res: dict, path: str | Path, temperatures: dict | None = No
             df[f"{t}_gt"] = res["mos"][:, ti]
             continue
         K = z.shape[1]
-        p = _softmax(z, temperatures.get(t, 1.0))
         c = np.arange(1, K + 1)
-        mu = (p * c).sum(1)
-        df[f"{t}_pred"] = mu
-        df[f"{t}_std"] = np.sqrt((p * (c - mu[:, None]) ** 2).sum(1))
+        p = _softmax(z, temperatures.get(t, 1.0))          # calibrated distribution -> std / probabilities
+        mu_cal = (p * c).sum(1)
+        df[f"{t}_pred"] = (_softmax(z) * c).sum(1)          # model prediction (T=1), as used for SRCC/PLCC
+        df[f"{t}_std"] = np.sqrt((p * (c - mu_cal[:, None]) ** 2).sum(1))
         df[f"{t}_gt"] = res["mos"][:, ti]
         for k in range(K):
             df[f"{t}_p{k + 1}"] = p[:, k]
+        for k in range(K):
+            df[f"{t}_logit{k + 1}"] = z[:, k]               # raw logits: any metric can be recomputed later
     Path(path).parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(path, index=False)
     return df

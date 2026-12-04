@@ -1,0 +1,33 @@
+# Deney 3 (Faz 2 başlangıcı): Jev-style ayrık olasılık başlığı, sadece L1
+#  - Model   : Qwen2.5-VL-7B (+ LoRA, Deney 1/2 ile aynı), LM head BYPASS
+#  - Başlık  : son LLM katmanında SON token'ın gizli durumu -> 2 katmanlı MLP (3584 -> 1024 -> GELU -> 5)
+#  - Çıktı   : p = softmax(logits) 5 seviye üzerinde, skor Q = sum_j j * p_j  (1..5)
+#  - Kayıp   : sadece L1(Q, MOS). Dağılımın şekli denetlenmez (soft label / KL yok -> sonraki deney)
+#  - Prompt  : Deney 1/2 ile aynı soru
+#  - Kayıt   : her epoch val, test, latency. Dağılım olduğu için val'da temperature kalibrasyonu +
+#              ECE/NLL/coverage (doğruluk metrikleri kalibrasyonsuz tahminden)
+_base_: [exp01_qalign_baseline.yaml]
+
+method: dist
+tasks: [quality]
+
+dist:
+  prompt: "Rate the overall quality of this image: excellent, good, fair, poor, bad."
+  pooling: last
+  layer: -1
+  num_bins: 5
+  head: mlp
+  hidden_dim: 1024
+  activation: gelu
+  dropout: 0.0
+  loss: l1
+
+train:
+  head_lr: 1.0e-3          # Deney 2 ile aynı
+  eval_before_training: false   # eğitimsiz başlık = uniform p = sabit 3.0
+  zeroshot_metrics: null
+
+calibration: {enabled: true}
+
+wandb:
+  tags: [exp03, phase2, dist, mlp, l1, aigiqa20k]

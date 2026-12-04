@@ -8,8 +8,13 @@ Tüm sonuçlar W&B'de `jev-iqa` projesinde, her deney kendi `group`'unda toplan�
 |---|---|---|---|
 | 0 | `exp00_smoke` | Her sunucu kurulumunda bir kez | Pipeline sağlam mı (3B, 64 örnek, 1 epoch) |
 | 1 | `exp01_qalign_baseline` | Bitti | LM-head baseline: doğruluk + latency (AIGIQA-20K) |
-| 2 | `exp02_linear_mse` | **Sıradaki** | LM head bypass: son gizli durum → Linear → skaler, MSE |
-| 3+ | (birlikte belirlenecek) | — | Jev karar başlıkları ve ablation'lar (`configs/experiments/drafts/`) |
+| 2 | `exp02_linear_mse` | Bitti | LM head bypass: son gizli durum → Linear → skaler, MSE |
+| 3 | `exp03_dist_mlp_l1` | **Sıradaki** | Faz 2: 2 katmanlı MLP → 5 olasılık, skor = Σ j·p_j, sadece L1 |
+| 4+ | (birlikte belirlenecek) | — | Soft label / kalibrasyon kayıpları, çok görev, ablation'lar (`drafts/`) |
+
+> Doğruluk metrikleri (SRCC/PLCC/KRCC/RMSE) her zaman modelin kendi (T=1) tahmininden hesaplanır;
+> temperature yalnızca kalibrasyon metriklerini (`calib_T`) etkiler, T'li skor `with_T` altında ayrıca durur.
+> Not: bu düzeltmeden önceki Deney 1 test sayıları (0.8790 / 0.9031) T=3.06 uygulanmış tahminden hesaplandı.
 
 ---
 
@@ -79,4 +84,36 @@ Deney 1'e göre tek değişken: **kelime-logit + CE** yerine **doğrusal başlı
 
 ```bash
 python scripts/04_train.py                      # config.yaml -> experiment: exp02_linear_mse
+```
+
+### Sonuç (L4, run `20261203-061805`)
+
+| | val SRCC | val PLCC | test SRCC | test PLCC |
+|---|---|---|---|---|
+| Epoch 2 (best) | 0.8738 | 0.9125 | **0.8808** | **0.9072** |
+
+Latency (L4): bs1 921 ms/görsel, bs8 1059 ms/görsel; peak 16.4 / 18.6 GB.
+Deney 1 ile fark (+0.002 SRCC, +0.004 PLCC) tek seed ve 4000 görselde gürültü seviyesinde: **berabere**.
+Hız da aynı (ikisi de görev başına tek forward).
+
+---
+
+## Deney 3: Jev-style ayrık olasılık başlığı (MLP → 5 olasılık, sadece L1)
+
+| | |
+|---|---|
+| Model | Qwen2.5-VL-7B-Instruct + LoRA (Deney 1/2 ile aynı). LM head kullanılmaz |
+| Başlık | Son token'ın son katman gizli durumu → `Linear(3584→1024) → GELU → Linear(1024→5)` |
+| Çıktı | p = softmax(logits), skor Q̂ = Σ_{j=1..5} j·p_j |
+| Kayıp | Sadece **L1(Q̂, MOS)**. Dağılımın şekli denetlenmez (soft label / KL yok) |
+| Başlangıç | Son katman sıfır → p uniform → Q̂ = 3.0 (zero-shot epoch 0 yok) |
+| Hiperparametre | Deney 2 ile aynı (bs 2 × 8, LoRA lr 1e-4, başlık lr 1e-3, 2 epoch) |
+| Kayıt | Her epoch val, test, latency + **kalibrasyon** (val'da T, ECE/NLL/coverage@90, unc–err SRCC) |
+
+Soru: skaler sıkıştırma yerine dağılımın beklenen değerine geçmek ifade gücü katıyor mu (Deney 2 vs 3)?
+Not: Deney 2 tek doğrusal katman + MSE, Deney 3 MLP + L1. Farkı yalnızca "dağılım vs skaler"a bağlamak için
+kontrol koşusu: `regression.head=mlp regression.loss=l1` (aynı MLP ve kayıp, skaler çıktı).
+
+```bash
+python scripts/04_train.py                      # config.yaml -> experiment: exp03_dist_mlp_l1
 ```

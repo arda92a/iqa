@@ -68,24 +68,35 @@ class JevLoss(nn.Module):
 
 
 class RegressionLoss(nn.Module):
-    """regression: plain MSE between the scalar prediction and the MOS (on the [1, K] scale), masked per task."""
+    """Point loss (MSE | L1) between a score and the MOS (on the [1, K] scale), masked per task.
 
-    def __init__(self, tasks):
+    regression: preds are scalars (B,).  dist: preds are logits (B, K) -> score = sum_j j * softmax(z)_j
+    (only the expected value is supervised; the shape of the distribution is free).
+    """
+
+    def __init__(self, tasks, kind: str = "mse", num_bins: int = 5):
         super().__init__()
-        self.tasks = list(tasks)
+        if kind not in ("mse", "l1"):
+            raise ValueError(f"loss must be mse | l1, got {kind}")
+        self.tasks, self.kind = list(tasks), kind
+        self.register_buffer("centers", torch.arange(1, num_bins + 1, dtype=torch.float32), persistent=False)
+
+    def score(self, z: torch.Tensor) -> torch.Tensor:
+        return z if z.dim() == 1 else (F.softmax(z, -1) * self.centers).sum(-1)
 
     def forward(self, preds: dict[str, torch.Tensor], targets: dict[str, torch.Tensor]):
         total = 0.0
         logs: dict[str, float] = {}
+        fn = F.mse_loss if self.kind == "mse" else F.l1_loss
         for ti, t in enumerate(self.tasks):
             z = preds[t].float()
             m = targets["mask"][:, ti]
             if not bool(m.any()):
                 total = total + z.sum() * 0.0  # keep graph for DDP
                 continue
-            mse = F.mse_loss(z[m], targets["mos"][m, ti].float())
-            total = total + mse
-            logs[f"{t}/mse"] = mse.item()
+            lt = fn(self.score(z[m]), targets["mos"][m, ti].float())
+            total = total + lt
+            logs[f"{t}/{self.kind}"] = lt.item()
         if not torch.is_tensor(total):
             total = torch.zeros((), device=next(iter(preds.values())).device, requires_grad=True)
         logs["loss"] = float(total.detach())
