@@ -10,7 +10,7 @@ Tüm sonuçlar W&B'de `jev-iqa` projesinde, her deney kendi `group`'unda toplan�
 | 1 | `exp01_qalign_baseline` | Bitti | LM-head baseline: doğruluk + latency (AIGIQA-20K) |
 | 2 | `exp02_linear_mse` | Bitti | LM head bypass: son gizli durum → Linear → skaler, MSE |
 | 3 | `exp03_dist_mlp_l1` | Bitti (test SRCC 0.8515 / PLCC 0.7432) | Faz 2: 2 katmanlı MLP → 5 olasılık, skor = Σ j·p_j, sadece L1 |
-| 4 | `exp04_lowres` | **Çalışıyor** | Deney 2, görseller küçültülerek: detay görmek puanı etkiliyor mu |
+| 4 | `exp04_lowres` | Bitti (test SRCC 0.8825 / PLCC 0.9080) | Deney 2, görseller küçültülerek: detay görmek puanı etkiliyor mu |
 | 5+ | (birlikte belirlenecek) | — | Soft label / kalibrasyon kayıpları, çok görev, ablation'lar (`drafts/`) |
 
 > Doğruluk metrikleri (SRCC/PLCC/KRCC/RMSE) her zaman modelin kendi (T=1) tahmininden hesaplanır;
@@ -154,6 +154,26 @@ Güven aralığı eğitim seed'i farkını içermez; olumlu sonuç yayından ön
 python scripts/04_train.py                      # config.yaml -> experiment: exp04_lowres
 python scripts/compare_runs.py outputs/exp04_lowres/<run> outputs/exp02_linear_mse/20261203-061805
 ```
+
+### Sonuç (L4, run `20261229-140701`): hipotez desteklenmedi
+
+| | val SRCC | val PLCC | test SRCC | test PLCC |
+|---|---|---|---|---|
+| Epoch 1 | 0.8677 | 0.9075 | | |
+| Epoch 2 | 0.8731 | 0.9119 | **0.8825** | **0.9080** |
+
+Eşleştirilmiş karşılaştırma, test SRCC (A = düşük çözünürlük, B = Deney 2):
+
+| Görseller | n | A | B | B-A | %95 GA |
+|---|---|---|---|---|---|
+| Hepsi | 4000 | 0.8825 | 0.8808 | -0.0016 | [-0.0037, +0.0004] |
+| A'da küçültülen | 1965 | 0.7342 | 0.7381 | +0.0040 | [-0.0042, +0.0127] |
+| A'da küçültülmeyen | 2035 | 0.8395 | 0.8344 | -0.0051 | [-0.0084, -0.0021] |
+
+- Karar kuralının iki koşulu da sağlanmadı (+0.0040 < 0.005, GA 0'ı içeriyor) → bu yön bırakıldı.
+- Bu, etkinin sıfır olduğunu kanıtlamaz: GA +0.0127'ye kadar bir farkı dışlamıyor, tek seed var.
+- Testte iki modelin de aynı boyutta gördüğü görsellerde 0.005'lik ters yönde fark var. Eğitim kaynaklı oynama aranan etki kadar büyük.
+- Eğitim ~17.5 yerine ~9 s/adım. Latency bs1 361, bs2 352 ms/görsel (Deney 2'nin 921 ms'si eski kodla ölçüldü, doğrudan kıyaslanmaz).
 
 ### Hızlandırma (L4'te gerçek eğitim döngüsüyle ölçüldü, aynı boyutlarda yapay görseller, 4-10 adım)
 
