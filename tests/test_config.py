@@ -37,8 +37,9 @@ def test_exp02_inherits_exp01_setup():
 
 
 def test_exp04_changes_only_resolution_and_memory_split():
-    a, b = load_config(["experiment=exp02_linear_mse"]), load_config(["experiment=exp04_highres"])
-    assert b.model.max_pixels == 1024 * 1024 and a.model.max_pixels < b.model.max_pixels
+    a, b = load_config(["experiment=exp02_linear_mse"]), load_config(["experiment=exp04_lowres"])
+    assert b.model.max_pixels == 512 * 28 * 28 and a.model.max_pixels > 1036 * 1036  # exp02 = full resolution
+    assert a.model.min_pixels == b.model.min_pixels
     assert a.train.batch_size * a.train.grad_accum == b.train.batch_size * b.train.grad_accum
     for k in ("epochs", "lr", "head_lr", "weight_decay", "warmup_ratio"):
         assert a.train[k] == b.train[k]

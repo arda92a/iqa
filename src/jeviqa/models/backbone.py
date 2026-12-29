@@ -11,6 +11,7 @@ from contextlib import nullcontext
 import torch
 import torch.nn as nn
 from omegaconf import DictConfig
+from PIL import Image
 
 from ..utils.logging import get_logger
 
@@ -22,6 +23,20 @@ PROJECTOR_KEYS = ("merger", "multi_modal_projector", "mm_projector")
 BYTES_PER_TOKEN_LAYER = 256 * 1024  # activations kept by one non-checkpointed Qwen2.5-VL-7B layer (hidden 3584)
 DEFAULT_LORA_REGEX = (r"^(?!.*(visual|vision_tower|vision_model)).*\."
                       r"(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$")
+
+
+def check_pixel_limits(processor, min_pixels: int, max_pixels: int) -> None:
+    """Fail loudly if the processor does not really resize to [min_pixels, max_pixels]."""
+    ip = processor.image_processor
+    cell = (ip.patch_size * ip.merge_size) ** 2  # pixels per visual token
+    big = min(2048, 2 * int(max_pixels ** 0.5))
+    for side in (ip.patch_size * ip.merge_size, big):
+        grid = ip(images=[Image.new("RGB", (side, side))], return_tensors="pt")["image_grid_thw"][0]
+        got, want = int(grid.prod()) * ip.patch_size ** 2, min(max(side * side, min_pixels), max_pixels)
+        if got > max_pixels or got < min_pixels or abs(got - want) > 0.15 * want + cell:
+            raise RuntimeError(f"processor ignores pixel limits [{min_pixels}, {max_pixels}]: "
+                               f"{side}x{side} image became {got} pixels")
+    log.info(f"pixel limits verified: [{min_pixels}, {max_pixels}], {big}x{big} image -> {got // cell} visual tokens")
 
 
 def _load_hf_model(name: str, model_type: str, **kwargs):
@@ -67,14 +82,11 @@ class VLMBackbone(nn.Module):
 
         proc_kwargs = {}
         if "qwen" in self.model_type:
-            import transformers
-
-            lo, hi = int(cfg.min_pixels), int(cfg.max_pixels)
-            if int(transformers.__version__.split(".")[0]) >= 5:
-                proc_kwargs = {"size": {"shortest_edge": lo, "longest_edge": hi}}
-            else:
-                proc_kwargs = {"min_pixels": lo, "max_pixels": hi}
+            # NOT size={...}: transformers 5 silently ignores it here and keeps the checkpoint defaults
+            proc_kwargs = {"min_pixels": int(cfg.min_pixels), "max_pixels": int(cfg.max_pixels)}
         self.processor = AutoProcessor.from_pretrained(cfg.name_or_path, **proc_kwargs)
+        if proc_kwargs:
+            check_pixel_limits(self.processor, **proc_kwargs)
         tok = self.processor.tokenizer
         tok.padding_side = "left"  # last position == last real token for every sample
         if tok.pad_token is None:

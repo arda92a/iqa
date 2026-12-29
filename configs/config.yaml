@@ -5,7 +5,7 @@
 #  override'ları (örn. `python scripts/04_train.py train.lr=5e-5`).
 # =====================================================================================
 
-experiment: exp04_highres             # -> configs/experiments/exp04_highres.yaml
+experiment: exp04_lowres              # -> configs/experiments/exp04_lowres.yaml
 
 # ------------------------------------------------------------------ paths / environment
 paths:
@@ -42,8 +42,9 @@ model:
   name_or_path: Qwen/Qwen2.5-VL-7B-Instruct
   dtype: bfloat16
   attn_implementation: sdpa          # flash_attention_2 (flash-attn kuruluysa)
-  min_pixels: 200704                 # 256*28*28  (sadece Qwen)
-  max_pixels: 401408                 # 512*28*28  -> ~512 görsel token
+  min_pixels: 3136                   # Qwen varsayılanları (sadece Qwen). Deney 1-3 fiilen bunlarla koştu
+  max_pixels: 12845056               # 1024x1024 görsel -> 1369 token (küçültme yok). 512*28*28 = 401408 -> en fazla 512 token
+  pixel_limits_enforced: true        # değiştirme: bu anahtarı içermeyen eski checkpoint'lerde sınır uygulanmamıştı
   feature_layers: [-1]               # jev: başlıklara giden katman(lar)
   gradient_checkpointing: true
   activation_budget_gb: 3.0          # checkpoint'siz katmanlara ayrılan bellek (24 GB GPU). 0 -> tüm katmanlar checkpoint'li

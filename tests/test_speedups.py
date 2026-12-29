@@ -13,7 +13,7 @@ TINY = "optimum-internal-testing/tiny-random-qwen2.5-vl"
 def _run(monkeypatch, fast: bool):
     if not fast:
         monkeypatch.setattr(bb.VLMBackbone, "_stop_vision_backward", lambda self: None)
-    cfg = load_config(["experiment=exp04_highres", f"model.name_or_path={TINY}", "model.dtype=float32",
+    cfg = load_config(["experiment=exp04_lowres", f"model.name_or_path={TINY}", "model.dtype=float32",
                        "model.min_pixels=3136", "model.lora.dropout=0.0",
                        f"model.activation_budget_gb={3.0 if fast else 0}"])
     torch.manual_seed(0)

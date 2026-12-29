@@ -1,0 +1,21 @@
+# Deney 4: Düşük çözünürlük kontrolü (Deney 2'nin aynısı, görseller KÜÇÜLTÜLEREK)
+#  - Soru    : modelin gördüğü detay puanı etkiliyor mu? "Belirsizse yakından bak" yönteminin ön koşulu.
+#  - Tek fark: model.max_pixels = 401408 (en fazla 512 görsel token). Görsellerin yaklaşık yarısı küçülür.
+#              Deney 2 tam çözünürlükte koştu (1024x1024 -> 1369 token), yani "yüksek" taraf Deney 2'nin kendisi.
+#  - Bellek  : batch 2x8 yerine 1x16. Efektif batch 16 aynı; epoch 1'de aynı val sonucunu verdiği ölçüldü
+#              (docs/EXPERIMENTS.md, Deney 4).
+#  - Karar   : scripts/compare_runs.py <bu koşu> <Deney 2>
+_base_: [exp02_linear_mse.yaml]
+
+model:
+  max_pixels: 401408
+
+train:
+  batch_size: 1
+  grad_accum: 16
+  eval_batch_size: 1
+
+latency: {batch_sizes: [1, 2]}
+
+wandb:
+  tags: [exp04, resolution, lowres, regression, linear, mse, aigiqa20k]

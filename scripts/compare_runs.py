@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 """İki koşunun test tahminlerini AYNI görseller üzerinde karşılaştırır (eşleştirilmiş bootstrap, GPU gerekmez).
 
-    python scripts/compare_runs.py outputs/exp02_linear_mse/<run> outputs/exp04_highres/<run>
+    python scripts/compare_runs.py outputs/exp04_lowres/<run> outputs/exp02_linear_mse/<run>
 
-Fark = B - A. Sonuç ayrıca A'nın max_pixels sınırında küçültülen / küçültülmeyen görseller için verilir.
+Fark = B - A. A = düşük çözünürlüklü koşu olmalı. Sonuç ayrıca A'nın max_pixels sınırında küçültülen / küçültülmeyen görseller için verilir.
 Güven aralığı test görsellerinin örnekleme belirsizliğidir; eğitim seed'i farkını İÇERMEZ.
 """
 from pathlib import Path

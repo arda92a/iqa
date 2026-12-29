@@ -10,7 +10,7 @@ Tüm sonuçlar W&B'de `jev-iqa` projesinde, her deney kendi `group`'unda toplan�
 | 1 | `exp01_qalign_baseline` | Bitti | LM-head baseline: doğruluk + latency (AIGIQA-20K) |
 | 2 | `exp02_linear_mse` | Bitti | LM head bypass: son gizli durum → Linear → skaler, MSE |
 | 3 | `exp03_dist_mlp_l1` | Bitti (test SRCC 0.8515 / PLCC 0.7432) | Faz 2: 2 katmanlı MLP → 5 olasılık, skor = Σ j·p_j, sadece L1 |
-| 4 | `exp04_highres` | **Sıradaki** | Deney 2, görseller küçültülmeden: detay görmek puanı iyileştiriyor mu |
+| 4 | `exp04_lowres` | **Çalışıyor** | Deney 2, görseller küçültülerek: detay görmek puanı etkiliyor mu |
 | 5+ | (birlikte belirlenecek) | — | Soft label / kalibrasyon kayıpları, çok görev, ablation'lar (`drafts/`) |
 
 > Doğruluk metrikleri (SRCC/PLCC/KRCC/RMSE) her zaman modelin kendi (T=1) tahmininden hesaplanır;
@@ -121,35 +121,49 @@ python scripts/04_train.py                      # config.yaml -> experiment: exp
 
 ---
 
-## Deney 4: Orijinal çözünürlük kontrolü
+## Deney 4: Çözünürlük kontrolü
 
-**Hipotez:** Model, küçültmede kaybolan detaylar yüzünden hata yapıyor. "Belirsizse yakından bak" yöntemi buna dayanıyor.
+**Hipotez:** Detay görmek puanı iyileştirir. "Belirsizse yakından bak" yöntemi buna dayanıyor.
+
+> **Düzeltme (2026-12-29).** Deney 1-3'te config'teki `max_pixels: 401408` uygulanmamış: kod sınırı `size={...}` ile
+> veriyordu, transformers 5 bunu sessizce yok sayıyor. Yani Deney 1-3 **tam çözünürlükte** koştu (1024x1024 → 1369 token).
+> Birbirleriyle karşılaştırmaları geçerli. İlk Deney 4 (`exp04_highres`, run `20261229-091736`) bu yüzden Deney 2'nin
+> tekrarıydı ve 930. adımda durduruldu. Artık sınır model yüklenirken ölçülüyor, uygulanmazsa eğitim başlamıyor.
+
+Durdurulan koşunun epoch 1 val sonucu (aynı seed, batch 2×8 yerine 1×16):
+
+| | SRCC | PLCC |
+|---|---|---|
+| Deney 2 | 0.86800 | 0.90566 |
+| `exp04_highres` | 0.86804 | 0.90583 |
 
 | | |
 |---|---|
-| Tek fark | `model.max_pixels` 401408 → 1048576. Veri setindeki hiçbir görsel küçültülmez (eskiden %49'u) |
-| Görsel token | ortalama 390 → 712, en fazla 512 → 1332 |
-| Bellek ayarı | batch 2×8 → 1×16 (efektif batch 16, aynı gradyan), eval batch 1, latency bs 1 ve 2 |
+| Tek fark | `model.max_pixels` 12845056 (fiilen sınırsız) → 401408 (en fazla 512 token) |
+| Bellek ayarı | batch 2×8 → 1×16, eval batch 1, latency bs 1 ve 2 (sonucu değiştirmediği yukarıda) |
 | Diğer her şey | Deney 2 ile aynı |
 
-**Karar kuralı (sonuç görülmeden yazıldı).** Deney 2'de küçültülen görsellerde, B-A SRCC farkı:
+**Karar kuralı** (ilk halinin aynısı; düşük çözünürlük sonucu görülmeden yazıldı). A = düşük çözünürlük, B = Deney 2.
+A'da küçültülen görsellerde B-A test SRCC farkı:
 - en az +0.005 ve %95 GA'nın altı 0'ın üstünde → hipotez desteklenir, yöntemi kur.
 - aksi halde → bu yönü bırak.
 
 Güven aralığı eğitim seed'i farkını içermez; olumlu sonuç yayından önce en az 3 seed ile doğrulanmalı.
 
 ```bash
-python scripts/04_train.py                      # config.yaml -> experiment: exp04_highres
-python scripts/compare_runs.py outputs/exp02_linear_mse/20261203-061805 outputs/exp04_highres/<run>
+python scripts/04_train.py                      # config.yaml -> experiment: exp04_lowres
+python scripts/compare_runs.py outputs/exp04_lowres/<run> outputs/exp02_linear_mse/20261203-061805
 ```
 
 ### Hızlandırma (L4'te gerçek eğitim döngüsüyle ölçüldü, aynı boyutlarda yapay görseller, 4-10 adım)
 
 | Kod / ayar | s/adım (16 görsel) |
 |---|---|
-| Deney 2 ayarı, eski kod (batch 2x8, küçültülmüş görsel) | ~38-40 |
-| Deney 4 ayarı, eski kod (batch 1x16, tam çözünürlük) | ~28 |
-| Deney 4 ayarı, yeni kod | **~14.5** |
+| Deney 2 ayarı, eski kod (batch 2x8) | ~38-40 |
+| Batch 1x16, eski kod | ~28 |
+| Batch 1x16, yeni kod | **~14.5** (gerçek eğitimde ~17.5) |
+
+Üç satır da tam çözünürlükte (yukarıdaki düzeltmeye bak).
 
 - Donmuş vision tower'da boşa yapılan geri yayılım kapatıldı (transformers 5 `enable_input_require_grads` tetikliyordu).
 - `model.activation_budget_gb` (3 GB): sığdığı kadar LLM katmanı checkpoint'siz çalışır, yeniden hesaplama azalır.
