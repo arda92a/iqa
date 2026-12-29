@@ -46,6 +46,7 @@ model:
   max_pixels: 401408                 # 512*28*28  -> ~512 görsel token
   feature_layers: [-1]               # jev: başlıklara giden katman(lar)
   gradient_checkpointing: true
+  activation_budget_gb: 3.0          # checkpoint'siz katmanlara ayrılan bellek (24 GB GPU). 0 -> tüm katmanlar checkpoint'li
   train_projector: false
   train_vision: false
   lora:

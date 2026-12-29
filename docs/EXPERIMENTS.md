@@ -9,7 +9,7 @@ Tüm sonuçlar W&B'de `jev-iqa` projesinde, her deney kendi `group`'unda toplan�
 | 0 | `exp00_smoke` | Her sunucu kurulumunda bir kez | Pipeline sağlam mı (3B, 64 örnek, 1 epoch) |
 | 1 | `exp01_qalign_baseline` | Bitti | LM-head baseline: doğruluk + latency (AIGIQA-20K) |
 | 2 | `exp02_linear_mse` | Bitti | LM head bypass: son gizli durum → Linear → skaler, MSE |
-| 3 | `exp03_dist_mlp_l1` | Sonuç bekleniyor | Faz 2: 2 katmanlı MLP → 5 olasılık, skor = Σ j·p_j, sadece L1 |
+| 3 | `exp03_dist_mlp_l1` | Bitti (test SRCC 0.8515 / PLCC 0.7432) | Faz 2: 2 katmanlı MLP → 5 olasılık, skor = Σ j·p_j, sadece L1 |
 | 4 | `exp04_highres` | **Sıradaki** | Deney 2, görseller küçültülmeden: detay görmek puanı iyileştiriyor mu |
 | 5+ | (birlikte belirlenecek) | — | Soft label / kalibrasyon kayıpları, çok görev, ablation'lar (`drafts/`) |
 
@@ -129,7 +129,7 @@ python scripts/04_train.py                      # config.yaml -> experiment: exp
 |---|---|
 | Tek fark | `model.max_pixels` 401408 → 1048576. Veri setindeki hiçbir görsel küçültülmez (eskiden %49'u) |
 | Görsel token | ortalama 390 → 712, en fazla 512 → 1332 |
-| Bellek ayarı | batch 2×8 → 1×16 (efektif batch 16, aynı gradyan), eval batch 2, latency bs 1 ve 2 |
+| Bellek ayarı | batch 2×8 → 1×16 (efektif batch 16, aynı gradyan), eval batch 1, latency bs 1 ve 2 |
 | Diğer her şey | Deney 2 ile aynı |
 
 **Karar kuralı (sonuç görülmeden yazıldı).** Deney 2'de küçültülen görsellerde, B-A SRCC farkı:
@@ -142,3 +142,15 @@ Güven aralığı eğitim seed'i farkını içermez; olumlu sonuç yayından ön
 python scripts/04_train.py                      # config.yaml -> experiment: exp04_highres
 python scripts/compare_runs.py outputs/exp02_linear_mse/20261203-061805 outputs/exp04_highres/<run>
 ```
+
+### Hızlandırma (L4'te gerçek eğitim döngüsüyle ölçüldü, aynı boyutlarda yapay görseller, 4-10 adım)
+
+| Kod / ayar | s/adım (16 görsel) |
+|---|---|
+| Deney 2 ayarı, eski kod (batch 2x8, küçültülmüş görsel) | ~38-40 |
+| Deney 4 ayarı, eski kod (batch 1x16, tam çözünürlük) | ~28 |
+| Deney 4 ayarı, yeni kod | **~14.5** |
+
+- Donmuş vision tower'da boşa yapılan geri yayılım kapatıldı (transformers 5 `enable_input_require_grads` tetikliyordu).
+- `model.activation_budget_gb` (3 GB): sığdığı kadar LLM katmanı checkpoint'siz çalışır, yeniden hesaplama azalır.
+- Kayıp ve LoRA gradyanlarının değişmediği `tests/test_speedups.py` ile doğrulanır.

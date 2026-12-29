@@ -19,6 +19,7 @@ log = get_logger(__name__)
 DTYPES = {"bfloat16": torch.bfloat16, "float16": torch.float16, "float32": torch.float32}
 VISION_KEYS = ("visual", "vision_tower", "vision_model")
 PROJECTOR_KEYS = ("merger", "multi_modal_projector", "mm_projector")
+BYTES_PER_TOKEN_LAYER = 256 * 1024  # activations kept by one non-checkpointed Qwen2.5-VL-7B layer (hidden 3584)
 DEFAULT_LORA_REGEX = (r"^(?!.*(visual|vision_tower|vision_model)).*\."
                       r"(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)$")
 
@@ -112,9 +113,40 @@ class VLMBackbone(nn.Module):
             self.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs={"use_reentrant": False})
             if hasattr(self.model, "enable_input_require_grads"):
                 self.model.enable_input_require_grads()
+            self._stop_vision_backward()
         n_tr = sum(p.numel() for p in self.model.parameters() if p.requires_grad)
         n_all = sum(p.numel() for p in self.model.parameters())
         log.info(f"backbone {self.cfg.name_or_path}: trainable {n_tr / 1e6:.2f}M / {n_all / 1e9:.2f}B params")
+
+    def _stop_vision_backward(self) -> None:
+        """Frozen vision blocks need no gradient. transformers>=5 `enable_input_require_grads` also marks the patch
+        embeddings, which silently runs (and re-runs, with checkpointing) the whole vision tower's backward pass.
+        A trainable merger still learns: its own parameters require grad."""
+        frozen = not any(p.requires_grad for n, p in self.model.named_parameters()
+                         if any(k in n for k in VISION_KEYS) and not any(k in n for k in PROJECTOR_KEYS))
+        if not frozen:
+            return
+        for n, m in self.model.named_modules():
+            if n.split(".")[-1] in VISION_KEYS and hasattr(m, "get_input_embeddings"):
+                try:
+                    emb = m.get_input_embeddings()
+                except NotImplementedError:
+                    continue
+                if isinstance(emb, nn.Module):  # registered last -> runs after the require-grads hook
+                    emb.register_forward_hook(lambda _m, _a, out: out.detach())
+
+    def _set_checkpointed_layers(self, num_tokens: int) -> None:
+        """Checkpoint only as many LLM layers as memory requires: small batches keep all activations (no recompute).
+
+        Same gradients either way. A non-checkpointed layer holds ~256 KB per token (measured, 7B + LoRA r16)."""
+        budget = float(self.cfg.get("activation_budget_gb") or 0) * 2**30
+        tm = self._text_model()
+        if not (self.training and self.cfg.get("gradient_checkpointing")) or tm is None or budget <= 0:
+            return
+        free = int(budget / (BYTES_PER_TOKEN_LAYER * self.hidden_size / 3584 * max(num_tokens, 1)))
+        for i, layer in enumerate(tm.layers):
+            if hasattr(layer, "gradient_checkpointing"):
+                layer.gradient_checkpointing = i >= free
 
     def merge_lora(self) -> None:
         if self.is_peft:
@@ -134,6 +166,7 @@ class VLMBackbone(nn.Module):
 
     def lm_logits(self, inputs: dict, keep: int = 1) -> torch.Tensor:
         """LM-head logits for the last `keep` positions only: (B, keep, V)."""
+        self._set_checkpointed_layers(inputs["input_ids"].numel())
         kw = dict(inputs)
         kw.update(return_dict=True, use_cache=False)
         if self._keep_arg:
@@ -158,6 +191,7 @@ class VLMBackbone(nn.Module):
         only the requested layers are captured via forward hooks: `output_hidden_states=True` keeps all N+1
         (B, L, D) tensors alive, which OOMs 24 GB GPUs at eval batch 16 on a 7B model.
         """
+        self._set_checkpointed_layers(inputs["input_ids"].numel())
         kw = dict(inputs)
         kw.update(return_dict=True, use_cache=False, **self._extra_fwd)
         tm = self._text_model()
