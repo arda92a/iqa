@@ -51,3 +51,15 @@ def test_accuracy_uses_raw_probs_not_temperature(tmp_path):
     df = ev.save_predictions(res, tmp_path / "p.csv", {"quality": 5.0})
     mu = (np.exp(z) / np.exp(z).sum(1, keepdims=True) * np.arange(1, 6)).sum(1)
     assert np.allclose(df["quality_pred"], mu) and "quality_logit5" in df
+
+
+def test_paired_bootstrap_detects_better_predictor():
+    from jeviqa.metrics import paired_bootstrap
+
+    rng = np.random.default_rng(0)
+    y = rng.uniform(1, 5, 400)
+    noisy, good = y + rng.normal(0, 1.0, 400), y + rng.normal(0, 0.3, 400)
+    r = paired_bootstrap(noisy, good, y, reps=200)
+    assert r["srcc"]["lo"] > 0 and r["plcc"]["lo"] > 0
+    same = paired_bootstrap(good, good, y, reps=50)
+    assert same["srcc"]["diff"] == same["srcc"]["lo"] == same["srcc"]["hi"] == 0

@@ -34,3 +34,12 @@ def test_exp02_inherits_exp01_setup():
     for k in ("batch_size", "grad_accum", "lr", "epochs"):
         assert a.train[k] == b.train[k]
     assert a.data.train == b.data.train and a.model.lora == b.model.lora
+
+
+def test_exp04_changes_only_resolution_and_memory_split():
+    a, b = load_config(["experiment=exp02_linear_mse"]), load_config(["experiment=exp04_highres"])
+    assert b.model.max_pixels == 1024 * 1024 and a.model.max_pixels < b.model.max_pixels
+    assert a.train.batch_size * a.train.grad_accum == b.train.batch_size * b.train.grad_accum
+    for k in ("epochs", "lr", "head_lr", "weight_decay", "warmup_ratio"):
+        assert a.train[k] == b.train[k]
+    assert a.regression == b.regression and a.data == b.data and a.model.lora == b.model.lora and a.seed == b.seed

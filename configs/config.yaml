@@ -5,7 +5,7 @@
 #  override'ları (örn. `python scripts/04_train.py train.lr=5e-5`).
 # =====================================================================================
 
-experiment: exp03_dist_mlp_l1         # -> configs/experiments/exp03_dist_mlp_l1.yaml
+experiment: exp04_highres             # -> configs/experiments/exp04_highres.yaml
 
 # ------------------------------------------------------------------ paths / environment
 paths:

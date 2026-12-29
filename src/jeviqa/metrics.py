@@ -83,3 +83,17 @@ def calibration_metrics(probs, gt, soft=None, n_ece_bins: int = 15, alpha: float
 def summary_score(task_metrics: dict[str, dict]) -> float:
     vals = [(m["srcc"] + m["plcc"]) / 2 for m in task_metrics.values() if "srcc" in m]
     return float(np.mean(vals)) if vals else float("-inf")
+
+
+def paired_bootstrap(pred_a, pred_b, gt, reps: int = 1000, seed: int = 0) -> dict[str, dict]:
+    """SRCC / PLCC difference (b - a) with a 95% CI, resampling the SAME images for both predictors."""
+    a, b, y = (np.asarray(v, float) for v in (pred_a, pred_b, gt))
+    fns = {"srcc": lambda p, g: stats.spearmanr(p, g).statistic, "plcc": lambda p, g: stats.pearsonr(p, g).statistic}
+    idx = np.random.default_rng(seed).integers(0, len(y), (reps, len(y)))
+    out = {}
+    for k, f in fns.items():
+        d = np.array([f(b[i], y[i]) - f(a[i], y[i]) for i in idx])
+        lo, hi = np.percentile(d, [2.5, 97.5])
+        va, vb = float(f(a, y)), float(f(b, y))
+        out[k] = {"a": va, "b": vb, "diff": vb - va, "lo": float(lo), "hi": float(hi)}
+    return out

@@ -9,8 +9,9 @@ Tüm sonuçlar W&B'de `jev-iqa` projesinde, her deney kendi `group`'unda toplan�
 | 0 | `exp00_smoke` | Her sunucu kurulumunda bir kez | Pipeline sağlam mı (3B, 64 örnek, 1 epoch) |
 | 1 | `exp01_qalign_baseline` | Bitti | LM-head baseline: doğruluk + latency (AIGIQA-20K) |
 | 2 | `exp02_linear_mse` | Bitti | LM head bypass: son gizli durum → Linear → skaler, MSE |
-| 3 | `exp03_dist_mlp_l1` | **Sıradaki** | Faz 2: 2 katmanlı MLP → 5 olasılık, skor = Σ j·p_j, sadece L1 |
-| 4+ | (birlikte belirlenecek) | — | Soft label / kalibrasyon kayıpları, çok görev, ablation'lar (`drafts/`) |
+| 3 | `exp03_dist_mlp_l1` | Sonuç bekleniyor | Faz 2: 2 katmanlı MLP → 5 olasılık, skor = Σ j·p_j, sadece L1 |
+| 4 | `exp04_highres` | **Sıradaki** | Deney 2, görseller küçültülmeden: detay görmek puanı iyileştiriyor mu |
+| 5+ | (birlikte belirlenecek) | — | Soft label / kalibrasyon kayıpları, çok görev, ablation'lar (`drafts/`) |
 
 > Doğruluk metrikleri (SRCC/PLCC/KRCC/RMSE) her zaman modelin kendi (T=1) tahmininden hesaplanır;
 > temperature yalnızca kalibrasyon metriklerini (`calib_T`) etkiler, T'li skor `with_T` altında ayrıca durur.
@@ -116,4 +117,28 @@ kontrol koşusu: `regression.head=mlp regression.loss=l1` (aynı MLP ve kayıp, 
 
 ```bash
 python scripts/04_train.py                      # config.yaml -> experiment: exp03_dist_mlp_l1
+```
+
+---
+
+## Deney 4: Orijinal çözünürlük kontrolü
+
+**Hipotez:** Model, küçültmede kaybolan detaylar yüzünden hata yapıyor. "Belirsizse yakından bak" yöntemi buna dayanıyor.
+
+| | |
+|---|---|
+| Tek fark | `model.max_pixels` 401408 → 1048576. Veri setindeki hiçbir görsel küçültülmez (eskiden %49'u) |
+| Görsel token | ortalama 390 → 712, en fazla 512 → 1332 |
+| Bellek ayarı | batch 2×8 → 1×16 (efektif batch 16, aynı gradyan), eval batch 2, latency bs 1 ve 2 |
+| Diğer her şey | Deney 2 ile aynı |
+
+**Karar kuralı (sonuç görülmeden yazıldı).** Deney 2'de küçültülen görsellerde, B-A SRCC farkı:
+- en az +0.005 ve %95 GA'nın altı 0'ın üstünde → hipotez desteklenir, yöntemi kur.
+- aksi halde → bu yönü bırak.
+
+Güven aralığı eğitim seed'i farkını içermez; olumlu sonuç yayından önce en az 3 seed ile doğrulanmalı.
+
+```bash
+python scripts/04_train.py                      # config.yaml -> experiment: exp04_highres
+python scripts/compare_runs.py outputs/exp02_linear_mse/20261203-061805 outputs/exp04_highres/<run>
 ```
