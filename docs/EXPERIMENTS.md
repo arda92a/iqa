@@ -229,3 +229,8 @@ python scripts/04_train.py experiment=exp05b_evidence
 python scripts/04_train.py experiment=exp05a_prompt
 python scripts/compare_runs.py outputs/exp05a_prompt/<run> outputs/exp05b_evidence/<run>
 ```
+
+**Eğitim öncesi ölçüm (2026-12-30, 200 val görseli, gerçek 7B).** İlk kontrol (aynı görsel, doğru/yanlış prompt) %78 ile 0.80
+eşiğinin altında kaldı. Bu kontrol farklı metinleri kıyasladığı için aynı prompt, doğru/yanlış görsel olarak düzeltildi: %93.5.
+Eşik değişmedi. **Uyarı:** ortalama kelime kanıtının MOS ile SRCC'si 0.315, ama Deney 4'ün artık hatasıyla ilişkisi yok
+(-0.016, p=0.83). Yani basit ortalama ek bilgi taşımıyor; kanıtın katkısı öğrenilen ağırlıklandırmaya bağlı ve belirsiz.

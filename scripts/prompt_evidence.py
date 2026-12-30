@@ -5,8 +5,8 @@
     python scripts/prompt_evidence.py experiment=exp05b_evidence --check    # sadece 60 val görselinde kontrol
 
 Kanıt = log p(kelime | görsel, önceki kelimeler) - log p(kelime | önceki kelimeler), dondurulmuş orijinal modelden.
-Yarıda kesilirse aynı komut kaldığı yerden devam eder. Önce kontrol çalışır: doğru prompt, başka bir görselin
-prompt'undan yüksek kanıt almıyorsa script durur.
+Yarıda kesilirse aynı komut kaldığı yerden devam eder. Önce kontrol çalışır: aynı prompt'a doğru görsel, başka bir
+görselden yüksek kanıt vermiyorsa script durur. (Metin sabit: farklı prompt'ların kanıt ortalamaları kıyaslanamaz.)
 """
 import json
 import time
@@ -47,17 +47,17 @@ def main():
     items = [val[i] for i in range(len(val))]
     wins = []
     for i, it in enumerate(items):
-        def mean_evidence(prompt):
-            (x, ids), (t, _) = coll.encode(prompt, it["image"]), coll.encode(prompt)
-            return np.mean(np.subtract(token_logprobs(bb, to_device(x, device), ids), token_logprobs(bb, to_device(t, device), ids)))
+        def mean_logprob(image):  # same prompt, so the text-only term cancels in the comparison
+            x, ids = coll.encode(it["prompt"], image)
+            return np.mean(token_logprobs(bb, to_device(x, device), ids))
 
-        other = items[(i + 1) % len(items)]["prompt"]
-        if it["prompt"].strip() and other.strip() and it["prompt"] != other:
-            wins.append(mean_evidence(it["prompt"]) > mean_evidence(other))
+        other = items[(i + 1) % len(items)]
+        if it["prompt"].strip() and it["prompt"] != other["prompt"]:
+            wins.append(mean_logprob(it["image"]) > mean_logprob(other["image"]))
     rate = float(np.mean(wins))
-    log.info(f"check: true prompt has more evidence than a wrong one in {100 * rate:.0f}% of {len(wins)} images")
+    log.info(f"check: the true image supports its prompt better than another image in {100 * rate:.0f}% of {len(wins)} images")
     if cfg.evidence.require_check and rate < 0.8:
-        raise SystemExit("kontrol başarısız: kanıt sinyali doğru prompt'u ayırt etmiyor, eğitime geçme")
+        raise SystemExit("kontrol başarısız: kanıt sinyali doğru görseli ayırt etmiyor, eğitime geçme")
     if args.check:
         return
 
