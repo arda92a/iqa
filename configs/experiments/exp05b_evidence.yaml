@@ -1,0 +1,10 @@
+# Deney 5b: Kelime kanıtıyla füzyon (docs/EXPERIMENTS.md, Deney 5)
+#  - skor = görsel skoru (Q token'ı, prompt'u göremez) + prompt düzeltmesi (kelime kanıtıyla ağırlıklı füzyon)
+#  - Önce bir kez: python scripts/prompt_evidence.py experiment=exp05b_evidence
+#  - Eğitim ayarları, çözünürlük, veri, seed: Deney 4 ile aynı
+_base_: [exp04_lowres.yaml]
+
+method: evidence
+
+wandb:
+  tags: [exp05, prompt, evidence, fusion, aigiqa20k]

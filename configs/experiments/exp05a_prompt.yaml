@@ -1,0 +1,9 @@
+# Deney 5a: Prompt'u soruya düz metin olarak ekle (Deney 5b'nin kontrolü)
+#  - Tek fark (Deney 4'e göre): soru, görselin üretildiği prompt'u da içerir. Başlık, kayıp, çözünürlük aynı.
+_base_: [exp04_lowres.yaml]
+
+regression:
+  prompt: "This image was generated from the text prompt: \"{prompt}\"\nRate the overall quality of this image, considering how well it matches the text prompt: excellent, good, fair, poor, bad."
+
+wandb:
+  tags: [exp05, prompt, regression, linear, mse, aigiqa20k]

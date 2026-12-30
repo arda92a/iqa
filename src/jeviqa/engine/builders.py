@@ -28,6 +28,10 @@ def build_collator(cfg: DictConfig, processor, train: bool):
                             bool(cfg.labels.use_rater_std), float(cfg.labels.min_sigma))
     if cfg.method == "qalign":
         return QAlignCollator(processor, cfg.tasks, cfg.qalign, targets, train=train)
+    if cfg.method == "evidence":
+        from ..data.evidence import EvidenceCollator
+
+        return EvidenceCollator(processor, cfg, targets)
     if cfg.method in ("regression", "dist"):
         return JevCollator(processor, cfg.tasks, cfg[cfg.method].prompt, targets)
     return JevCollator(processor, cfg.tasks, cfg.prompt_template, targets)
@@ -51,12 +55,14 @@ def build_loader(cfg: DictConfig, processor, ents: list[dict], part: str, train:
 
 
 def build_criterion(cfg: DictConfig):
-    from ..losses import JevLoss, LMLoss, RegressionLoss
+    from ..losses import EvidenceLoss, JevLoss, LMLoss, RegressionLoss
 
     if cfg.method == "qalign":
         return LMLoss()
     if cfg.method == "regression":
         return RegressionLoss(cfg.tasks, str(cfg.regression.get("loss", "mse")))
+    if cfg.method == "evidence":
+        return EvidenceLoss(cfg.tasks, float(cfg.evidence.w_image))
     if cfg.method == "dist":
         return RegressionLoss(cfg.tasks, str(cfg.dist.get("loss", "l1")), int(cfg.dist.num_bins))
     return JevLoss(cfg.tasks, int(cfg.head.num_bins), cfg.loss.w_kl, cfg.loss.w_plcc, cfg.loss.w_rank,

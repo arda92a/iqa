@@ -27,12 +27,14 @@ def run_inference(model, loader, device, desc: str = "eval") -> dict:
     """Returns raw logits, targets and meta; calibration is applied later from logits."""
     model.eval()
     tasks = model.tasks
-    logits = defaultdict(list)
+    logits, extra = defaultdict(list), defaultdict(list)
     mos, soft, ids, dsets = [], [], [], []
     for batch in tqdm(loader, desc=desc, leave=False):
         out = model(to_device(batch["inputs"], device))
         for t in tasks:
             logits[t].append(out[t].float().cpu())
+            if f"{t}__image" in out:  # evidence: image-only score, saved next to the prediction
+                extra[f"{t}_image"].append(out[f"{t}__image"].float().cpu())
         mos.append(batch["targets"]["mos"])
         soft.append(batch["targets"]["soft"])
         ids += batch["ids"]
@@ -44,6 +46,7 @@ def run_inference(model, loader, device, desc: str = "eval") -> dict:
         "soft": torch.cat(soft).numpy(),
         "ids": ids,
         "datasets": dsets,
+        "extra": {k: torch.cat(v).numpy() for k, v in extra.items()},
     }
 
 
@@ -118,6 +121,8 @@ def save_predictions(res: dict, path: str | Path, temperatures: dict | None = No
         if z.ndim == 1:
             df[f"{t}_pred"] = z
             df[f"{t}_gt"] = res["mos"][:, ti]
+            if f"{t}_image" in res.get("extra", {}):
+                df[f"{t}_image"] = res["extra"][f"{t}_image"]
             continue
         K = z.shape[1]
         c = np.arange(1, K + 1)

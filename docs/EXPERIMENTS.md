@@ -11,7 +11,9 @@ Tüm sonuçlar W&B'de `jev-iqa` projesinde, her deney kendi `group`'unda toplan�
 | 2 | `exp02_linear_mse` | Bitti | LM head bypass: son gizli durum → Linear → skaler, MSE |
 | 3 | `exp03_dist_mlp_l1` | Bitti (test SRCC 0.8515 / PLCC 0.7432) | Faz 2: 2 katmanlı MLP → 5 olasılık, skor = Σ j·p_j, sadece L1 |
 | 4 | `exp04_lowres` | Bitti (test SRCC 0.8825 / PLCC 0.9080) | Deney 2, görseller küçültülerek: detay görmek puanı etkiliyor mu |
-| 5+ | (birlikte belirlenecek) | — | Soft label / kalibrasyon kayıpları, çok görev, ablation'lar (`drafts/`) |
+| 5a | `exp05a_prompt` | Hazır | Prompt'u soruya düz metin olarak eklemenin kazancı (5b'nin kontrolü) |
+| 5b | `exp05b_evidence` | **Sıradaki** | Görsel skoru + kelime kanıtıyla prompt düzeltmesi |
+| 6+ | (birlikte belirlenecek) | — | Soft label / kalibrasyon kayıpları, çok görev, ablation'lar (`drafts/`) |
 
 > Doğruluk metrikleri (SRCC/PLCC/KRCC/RMSE) her zaman modelin kendi (T=1) tahmininden hesaplanır;
 > temperature yalnızca kalibrasyon metriklerini (`calib_T`) etkiler, T'li skor `with_T` altında ayrıca durur.
@@ -188,3 +190,42 @@ Eşleştirilmiş karşılaştırma, test SRCC (A = düşük çözünürlük, B =
 - Donmuş vision tower'da boşa yapılan geri yayılım kapatıldı (transformers 5 `enable_input_require_grads` tetikliyordu).
 - `model.activation_budget_gb` (3 GB): sığdığı kadar LLM katmanı checkpoint'siz çalışır, yeniden hesaplama azalır.
 - Kayıp ve LoRA gradyanlarının değişmediği `tests/test_speedups.py` ile doğrulanır.
+
+---
+
+## Deney 5: Prompt'u modele vermek
+
+**Neden:** AIGIQA-20K puanlayıcıları görseli prompt'uyla birlikte gördü ve kalite ile uyumu tek puanda birleştirdi
+([makale](https://arxiv.org/abs/2404.03407)). Deney 1-4 modele prompt'u hiç vermedi. Ön ölçüm (300 val görseli, Deney 4):
+dondurulmuş Qwen'in "prompt'a uyuyor mu" sinyali eklenince SRCC 0.868 → 0.879, PLCC 0.932 → 0.938 (5-fold doğrusal füzyon);
+sinyal ile artık hata arasında Spearman 0.19, %95 GA [0.08, 0.29].
+
+### 5b: Kelime kanıtıyla füzyon (`method: evidence`)
+
+```
+[görsel] soru [Q] prompt: [S] w1 ... wn [E] kapanış sorusu -> [A]
+
+s_img = Linear(h_Q)                                   Q prompt'tan önce: nedensel LLM'de prompt'u göremez
+e_i   = log p(w_i | görsel, w_<i) - log p(w_i | w_<i)  dondurulmuş orijinal Qwen, bir kez hesaplanıp saklanır
+z     = Σ softmax(attention(v_i)) v_i                 v_i = [kelimenin gizli durumu, e_i özellikleri]
+skor  = s_img + MLP([z, h_A])
+kayıp = MSE(skor, MOS) + 0.5 · MSE(s_img, MOS)
+```
+
+| | |
+|---|---|
+| Aynı kalan | Backbone, LoRA, çözünürlük, veri, seed, epoch, lr, batch: Deney 4 ile aynı |
+| Maliyet | Kanıt için dondurulmuş modelle görsel başına bir ek geçiş. Raporlanan latency bunu **içermez**, süreyi kanıt scripti yazar |
+| Yakın işler | Kanıt sinyali: VisualGPTScore (2306.01879), PromptEcho (2604.12652). Prompt füzyonu: IP-IQA, PCQA, MST-CLIPIQA, TSP-MGS |
+| Yenilik durumu | Bu birleşim taramada bulunmadı; arXiv taraması eksik (bazı sorgular hata verdi), iddia öncesi tamamlanmalı |
+
+**Karar kuralı (sonuç görülmeden yazıldı).** 5b, 5a'yı test SRCC'de en az +0.005 geçmeli ve %95 GA'nın altı 0'ın üstünde olmalı.
+5b'nin yalnızca Deney 4'ü geçmesi prompt'un işe yaradığını gösterir, mimarinin değil. Olumlu sonuçta ayrıca:
+`evidence.use_evidence=false` ablation'ı ve en az 3 seed.
+
+```bash
+python scripts/prompt_evidence.py experiment=exp05b_evidence   # bir kez; önce kendi kontrolünü yapar, kesilirse devam eder
+python scripts/04_train.py experiment=exp05b_evidence
+python scripts/04_train.py experiment=exp05a_prompt
+python scripts/compare_runs.py outputs/exp05a_prompt/<run> outputs/exp05b_evidence/<run>
+```

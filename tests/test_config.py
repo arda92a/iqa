@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_all_experiments_load_on_top_of_central():
     for p in sorted(EXPERIMENTS_DIR.rglob("*.yaml")):
         cfg = load_config([f"experiment={experiment_name(p)}"])
-        assert cfg.exp_name and cfg.tasks and cfg.model.name_or_path and cfg.method in ("jev", "qalign", "regression", "dist"), p
+        assert cfg.exp_name and cfg.tasks and cfg.model.name_or_path and cfg.method in ("jev", "qalign", "regression", "dist", "evidence"), p
         assert Path(cfg.paths.data_root).is_absolute()
 
 
@@ -44,3 +44,12 @@ def test_exp04_changes_only_resolution_and_memory_split():
     for k in ("epochs", "lr", "head_lr", "weight_decay", "warmup_ratio"):
         assert a.train[k] == b.train[k]
     assert a.regression == b.regression and a.data == b.data and a.model.lora == b.model.lora and a.seed == b.seed
+
+
+def test_exp05_differs_from_exp04_only_in_prompt_and_method():
+    base = load_config(["experiment=exp04_lowres"])
+    for name in ("exp05a_prompt", "exp05b_evidence"):
+        c = load_config([f"experiment={name}"])
+        assert c.model == base.model and c.data == base.data and c.train == base.train and c.seed == base.seed
+    a = load_config(["experiment=exp05a_prompt"])
+    assert a.method == "regression" and "a red hat" in a.regression.prompt.format(prompt="a red hat")

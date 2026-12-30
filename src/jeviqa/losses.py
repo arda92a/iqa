@@ -103,6 +103,24 @@ class RegressionLoss(nn.Module):
         return total, logs
 
 
+class EvidenceLoss(nn.Module):
+    """evidence: MSE(final score) + w_image * MSE(image-only score), both against the overall MOS."""
+
+    def __init__(self, tasks, w_image: float = 0.5):
+        super().__init__()
+        self.tasks, self.w_image, self.mse = list(tasks), w_image, RegressionLoss(tasks, "mse")
+
+    def forward(self, preds: dict[str, torch.Tensor], targets: dict[str, torch.Tensor]):
+        final, logs = self.mse(preds, targets)
+        image, image_logs = self.mse({t: preds[f"{t}__image"] for t in self.tasks}, targets)
+        total = final + self.w_image * image
+        logs.update({k.replace("/", "/image_"): v for k, v in image_logs.items() if k != "loss"})
+        for t in self.tasks:
+            logs[f"{t}/abs_delta"] = float((preds[t] - preds[f"{t}__image"]).detach().abs().mean())
+        logs["loss"] = float(total.detach())
+        return total, logs
+
+
 class LMLoss(nn.Module):
     """qalign: the model already computed next-token CE on the answer tokens."""
 
